@@ -93,6 +93,8 @@ type Service interface {
 	UpdateCluster(ctx context.Context, req *ClusterUpdateInput, id string) (*ListClusterResponse, error)
 	DeleteCluster(ctx context.Context, req *DeleteClusterInput, id string) (*ProvisionDatabaseResponse, error)
 	GetAvailableIPs(ctx context.Context, id string) (*GetNetworkAvailableIPs, error)
+	// ScaleDBServer triggers vertical scaling of compute resources for a specific DB server VM
+	ScaleDBServer(ctx context.Context, dbServerID string, req map[string]string) (*ProvisionDatabaseResponse, error)
 }
 
 type ServiceClient struct {
@@ -442,6 +444,17 @@ func (sc ServiceClient) LogCatchUp(ctx context.Context, tmsID string, req *LogCa
 
 func (sc ServiceClient) DatabaseScale(ctx context.Context, databaseID string, req *DatabaseScale) (*ProvisionDatabaseResponse, error) {
 	httpReq, err := sc.c.NewRequest(ctx, http.MethodPost, fmt.Sprintf("/databases/%s/update/extend-storage", databaseID), req)
+	res := new(ProvisionDatabaseResponse)
+
+	if err != nil {
+		return nil, err
+	}
+	return res, sc.c.Do(ctx, httpReq, res)
+}
+
+// ScaleDBServer implements the API call to perform vertical compute scaling for a DB server VM
+func (sc ServiceClient) ScaleDBServer(ctx context.Context, dbServerID string, req map[string]string) (*ProvisionDatabaseResponse, error) {
+	httpReq, err := sc.c.NewRequest(ctx, http.MethodPost, fmt.Sprintf("/dbservers/%s/scale", dbServerID), req)
 	res := new(ProvisionDatabaseResponse)
 
 	if err != nil {

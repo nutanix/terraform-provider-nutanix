@@ -512,6 +512,7 @@ func Provider() *schema.Provider {
 			"nutanix_ndb_tag":                                 ndb.ResourceNutanixNDBTags(),
 			"nutanix_ndb_network":                             ndb.ResourceNutanixNDBNetwork(),
 			"nutanix_ndb_dbserver_vm":                         ndb.ResourceNutanixNDBServerVM(),
+			"nutanix_ndb_dbserver_compute_scale":              ndb.ResourceNutanixNDBDBServerComputeScale(),
 			"nutanix_ndb_register_dbserver":                   ndb.ResourceNutanixNDBRegisterDBServer(),
 			"nutanix_ndb_stretched_vlan":                      ndb.ResourceNutanixNDBStretchedVlan(),
 			"nutanix_ndb_clone_refresh":                       ndb.ResourceNutanixNDBCloneRefresh(),
