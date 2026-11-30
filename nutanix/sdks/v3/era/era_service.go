@@ -94,7 +94,7 @@ type Service interface {
 	DeleteCluster(ctx context.Context, req *DeleteClusterInput, id string) (*ProvisionDatabaseResponse, error)
 	GetAvailableIPs(ctx context.Context, id string) (*GetNetworkAvailableIPs, error)
 	// ScaleDBServer triggers vertical scaling of compute resources for a specific DB server VM
-	ScaleDBServer(ctx context.Context, dbServerID string, req map[string]string) (*ProvisionDatabaseResponse, error)
+	ScaleDBServer(ctx context.Context, dbServerID string, req *ScaleDBServerRequest) (*ProvisionDatabaseResponse, error)
 }
 
 type ServiceClient struct {
@@ -453,7 +453,7 @@ func (sc ServiceClient) DatabaseScale(ctx context.Context, databaseID string, re
 }
 
 // ScaleDBServer implements the API call to perform vertical compute scaling for a DB server VM
-func (sc ServiceClient) ScaleDBServer(ctx context.Context, dbServerID string, req map[string]string) (*ProvisionDatabaseResponse, error) {
+func (sc ServiceClient) ScaleDBServer(ctx context.Context, dbServerID string, req *ScaleDBServerRequest) (*ProvisionDatabaseResponse, error) {
 	httpReq, err := sc.c.NewRequest(ctx, http.MethodPost, fmt.Sprintf("/dbservers/%s/scale", dbServerID), req)
 	res := new(ProvisionDatabaseResponse)
 

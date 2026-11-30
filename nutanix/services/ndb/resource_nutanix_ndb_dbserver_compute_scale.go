@@ -48,9 +48,9 @@ func resourceNutanixNDBDBServerComputeScaleCreate(ctx context.Context, d *schema
 	dbServerID := d.Get("dbserver_id").(string)
 	computeProfileID := d.Get("compute_profile_id").(string)
 
-	// Build the request payload as discovered from manual investigation
-	req := map[string]string{
-		"targetComputeProfileId": computeProfileID,
+	// Build the request payload using our new professional struct
+	req := &era.ScaleDBServerRequest{
+		TargetComputeProfileID: computeProfileID,
 	}
 
 	// Call the new ScaleDBServer method in the SDK
