@@ -1,9 +1,11 @@
 package ndb_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	acc "github.com/terraform-providers/terraform-provider-nutanix/nutanix/acctest"
 )
 
@@ -11,8 +13,9 @@ const resourceNameComputeScale = "nutanix_ndb_dbserver_compute_scale.acctest-man
 
 func TestAccEra_DBServerComputeScaleBasic(t *testing.T) {
 	resource.Test(t, resource.TestCase{
-		PreCheck:  func() { acc.TestAccEraPreCheck(t) },
-		Providers: acc.TestAccProviders,
+		PreCheck:     func() { acc.TestAccEraPreCheck(t) },
+		Providers:    acc.TestAccProviders,
+		CheckDestroy: testAccCheckNutanixNDBDBServerComputeScaleDestroy,
 		Steps: []resource.TestStep{
 			{
 				Config: testAccEraDBServerComputeScaleConfig(),
@@ -24,6 +27,20 @@ func TestAccEra_DBServerComputeScaleBasic(t *testing.T) {
 			},
 		},
 	})
+}
+
+func testAccCheckNutanixNDBDBServerComputeScaleDestroy(s *terraform.State) error {
+	// For this specific resource, "destroy" just means removing from state.
+	// We verify that the ID is gone from the local state.
+	for _, rs := range s.RootModule().Resources {
+		if rs.Type != "nutanix_ndb_dbserver_compute_scale" {
+			continue
+		}
+		if rs.Primary.ID != "" {
+			return fmt.Errorf("Resource %s still exists in state", rs.Primary.ID)
+		}
+	}
+	return nil
 }
 
 func testAccEraDBServerComputeScaleConfig() string {

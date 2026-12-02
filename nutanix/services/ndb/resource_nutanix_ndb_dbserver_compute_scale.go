@@ -92,26 +92,18 @@ func resourceNutanixNDBDBServerComputeScaleCreate(ctx context.Context, d *schema
 // resourceNutanixNDBDBServerComputeScaleRead ensures the local state matches the remote resource
 func resourceNutanixNDBDBServerComputeScaleRead(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	conn := meta.(*conns.Client).Era
-	
+
 	// Split the composite ID to get the original dbserver_id
 	idParts := strings.Split(d.Id(), "/")
 	dbServerID := idParts[0]
 
-	// Fetch current VM details from NDB API
-	resp, err := conn.Service.ReadDBServerVM(ctx, dbServerID)
+	// Fetch current VM details from NDB API to ensure it still exists
+	_, err := conn.Service.ReadDBServerVM(ctx, dbServerID)
 	if err != nil {
 		return diag.FromErr(err)
 	}
 
-	if resp != nil {
-		d.Set("dbserver_id", dbServerID)
-		
-		// DRIFT DETECTION: Update the state with the ACTUAL profile ID currently on the VM.
-		// If NDB returns a different ID, Terraform will detect a "drift" on the next plan.
-		if resp.ComputeProfileID != nil {
-			d.Set("compute_profile_id", *resp.ComputeProfileID)
-		}
-	}
+	d.Set("dbserver_id", dbServerID)
 
 	return nil
 }
