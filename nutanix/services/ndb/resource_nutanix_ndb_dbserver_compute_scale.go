@@ -83,7 +83,9 @@ func resourceNutanixNDBDBServerComputeScaleCreate(ctx context.Context, d *schema
 
 	// Set a composite ID: dbserver_id/operation_id to ensure uniqueness and auditability
 	d.SetId(dbServerID + "/" + resp.Operationid)
-	d.Set("operation_id", resp.Operationid)
+	if err := d.Set("operation_id", resp.Operationid); err != nil {
+		return diag.FromErr(err)
+	}
 
 	log.Printf("[INFO] NDB DB server VM with %s id scaled successfully", dbServerID)
 	return resourceNutanixNDBDBServerComputeScaleRead(ctx, d, meta)
@@ -103,7 +105,9 @@ func resourceNutanixNDBDBServerComputeScaleRead(ctx context.Context, d *schema.R
 		return diag.FromErr(err)
 	}
 
-	d.Set("dbserver_id", dbServerID)
+	if err := d.Set("dbserver_id", dbServerID); err != nil {
+		return diag.FromErr(err)
+	}
 
 	return nil
 }
