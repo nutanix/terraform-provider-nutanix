@@ -17,7 +17,6 @@ func ResourceNutanixNDBDBServerComputeScale() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: resourceNutanixNDBDBServerComputeScaleCreate,
 		ReadContext:   resourceNutanixNDBDBServerComputeScaleRead,
-		UpdateContext: resourceNutanixNDBDBServerComputeScaleUpdate,
 		DeleteContext: resourceNutanixNDBDBServerComputeScaleDelete,
 		Schema: map[string]*schema.Schema{
 			"dbserver_id": {
@@ -111,11 +110,6 @@ func resourceNutanixNDBDBServerComputeScaleRead(ctx context.Context, d *schema.R
 	}
 
 	return nil
-}
-
-// resourceNutanixNDBDBServerComputeScaleUpdate handles changes by re-triggering the creation logic
-func resourceNutanixNDBDBServerComputeScaleUpdate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
-	return resourceNutanixNDBDBServerComputeScaleCreate(ctx, d, meta)
 }
 
 // resourceNutanixNDBDBServerComputeScaleDelete is a no-op as the scaling action is permanent until reversed by another scale
