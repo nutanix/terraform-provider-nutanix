@@ -89,6 +89,51 @@ func ResourceNutanixVirtualMachineV2() *schema.Resource {
 					},
 				},
 			},
+			"create_from": {
+				Type:     schema.TypeList,
+				Optional: true,
+				ForceNew: true,
+				MaxItems: 1,
+				Elem: &schema.Resource{
+					Schema: map[string]*schema.Schema{
+						"template_reference": {
+							Type:     schema.TypeList,
+							Optional: true,
+							ForceNew: true,
+							MaxItems: 1,
+							Elem: &schema.Resource{
+								Schema: map[string]*schema.Schema{
+									"ext_id": {
+										Type:     schema.TypeString,
+										Required: true,
+										ForceNew: true,
+									},
+									"version_id": {
+										Type:     schema.TypeString,
+										Optional: true,
+										ForceNew: true,
+									},
+								},
+							},
+						},
+						"vm_reference": {
+							Type:     schema.TypeList,
+							Optional: true,
+							ForceNew: true,
+							MaxItems: 1,
+							Elem: &schema.Resource{
+								Schema: map[string]*schema.Schema{
+									"ext_id": {
+										Type:     schema.TypeString,
+										Required: true,
+										ForceNew: true,
+									},
+								},
+							},
+						},
+					},
+				},
+			},
 			"num_sockets": {
 				Type:         schema.TypeInt,
 				Optional:     true,
@@ -271,8 +316,9 @@ func ResourceNutanixVirtualMachineV2() *schema.Resource {
 			},
 			"guest_customization": schemaForGuestCustomization(),
 			"guest_tools": {
-				Type:     schema.TypeList,
-				Optional: true,
+				Type:             schema.TypeList,
+				Optional:         true,
+				DiffSuppressFunc: keepInheritedWhenUnset("guest_tools"),
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						"is_enabled": {
@@ -734,8 +780,9 @@ func ResourceNutanixVirtualMachineV2() *schema.Resource {
 				},
 			},
 			"disks": {
-				Type:     schema.TypeList,
-				Optional: true,
+				Type:             schema.TypeList,
+				Optional:         true,
+				DiffSuppressFunc: keepInheritedWhenUnset("disks"),
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						"ext_id": {
@@ -930,8 +977,9 @@ func ResourceNutanixVirtualMachineV2() *schema.Resource {
 				},
 			},
 			"cd_roms": {
-				Type:     schema.TypeList,
-				Optional: true,
+				Type:             schema.TypeList,
+				Optional:         true,
+				DiffSuppressFunc: keepInheritedWhenUnset("cd_roms"),
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						"ext_id": {
@@ -1106,13 +1154,15 @@ func ResourceNutanixVirtualMachineV2() *schema.Resource {
 				},
 			},
 			"nics": {
-				Type:     schema.TypeList,
-				Optional: true,
-				Elem:     nicsElemSchemaV2(),
+				Type:             schema.TypeList,
+				Optional:         true,
+				DiffSuppressFunc: keepInheritedWhenUnset("nics"),
+				Elem:             nicsElemSchemaV2(),
 			},
 			"gpus": {
-				Type:     schema.TypeList,
-				Optional: true,
+				Type:             schema.TypeList,
+				Optional:         true,
+				DiffSuppressFunc: keepInheritedWhenUnset("gpus"),
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						"ext_id": {
@@ -1379,23 +1429,54 @@ func ResourceNutanixVirtualMachineV2Create(ctx context.Context, d *schema.Resour
 	conn := meta.(*conns.Client).VmmAPI
 	VMConfigMap := resourceDataToMap(d, ResourceNutanixVirtualMachineV2().Schema)
 	body := prepareVMConfigFromMap(VMConfigMap)
-	createVmRequest := import3.CreateVmRequest{
-		Body: body,
-	}
+	var taskUUID *string
+	var cloneSourceExtID string
+	var warnings diag.Diagnostics
 	aJSON, _ := json.MarshalIndent(body, "", " ")
-	log.Printf("[DEBUG] Vm Create Request Payload: %s", string(aJSON))
-	resp, err := conn.VMAPIInstance.CreateVm(ctx, &createVmRequest)
+	templateRef, vmRef, err := expandCreateFrom(d.Get("create_from"))
 	if err != nil {
-		var errordata map[string]interface{}
-		e := json.Unmarshal([]byte(err.Error()), &errordata)
-		if e != nil {
-			return diag.FromErr(e)
-		}
-		return diag.Errorf("error while creating Virtual Machines : %v", e)
+		return diag.FromErr(err)
 	}
+	if templateRef != nil || vmRef != nil {
+		if err := checkCreateFromArguments(d.GetRawConfig()); err != nil {
+			return diag.FromErr(err)
+		}
+	}
+	if templateRef != nil {
+		// Deploy the VM from the template
+		var diags diag.Diagnostics
+		taskUUID, diags = deployVMFromTemplate(ctx, conn, templateRef, body)
+		if diags.HasError() {
+			return diags
+		}
+		warnings = ignoredArgumentsWarning(d, "deployed from the template", templateOverridableArguments)
+	} else if vmRef != nil {
+		// Clone the source VM
+		var diags diag.Diagnostics
+		cloneSourceExtID = vmRef["ext_id"].(string)
+		taskUUID, diags = cloneVMFromSource(ctx, conn, cloneSourceExtID, body)
+		if diags.HasError() {
+			return diags
+		}
+		warnings = ignoredArgumentsWarning(d, "cloned from the source VM", cloneOverridableArguments)
+	} else {
+		createVmRequest := import3.CreateVmRequest{
+			Body: body,
+		}
+		log.Printf("[DEBUG] Vm Create Request Payload: %s", string(aJSON))
+		resp, err := conn.VMAPIInstance.CreateVm(ctx, &createVmRequest)
+		if err != nil {
+			var errordata map[string]interface{}
+			e := json.Unmarshal([]byte(err.Error()), &errordata)
+			if e != nil {
+				return diag.FromErr(e)
+			}
+			return diag.Errorf("error while creating Virtual Machines : %v", e)
+		}
 
-	TaskRef := resp.Data.GetValue().(import1.TaskReference)
-	taskUUID := TaskRef.ExtId
+		TaskRef := resp.Data.GetValue().(import1.TaskReference)
+		taskUUID = TaskRef.ExtId
+	}
 
 	taskconn := meta.(*conns.Client).PrismAPI
 	// Wait for the task to complete
@@ -1424,6 +1505,10 @@ func ResourceNutanixVirtualMachineV2Create(ctx context.Context, d *schema.Resour
 	log.Printf("[DEBUG] Virtual Machine Create Task Details: %s", string(aJSON))
 
 	uuid, err := common.ExtractEntityUUIDFromTask(taskDetails, utils.RelEntityTypeVM, "Virtual Machine")
+	if cloneSourceExtID != "" {
+		// A clone task also lists the source VM.
+		uuid, err = clonedVMExtIDFromTask(taskDetails, cloneSourceExtID)
+	}
 	if err != nil {
 		return diag.FromErr(err)
 	}
@@ -1450,6 +1535,10 @@ func ResourceNutanixVirtualMachineV2Create(ctx context.Context, d *schema.Resour
 	// Skip waiting if no NICs are configured since there won't be any IP address
 	nics := d.Get("nics")
 	hasNics := nics != nil && len(common.InterfaceToSlice(nics)) > 0
+	if !hasNics && (templateRef != nil || vmRef != nil) && powerState == "ON" {
+		// NICs can be inherited from the template or the source VM
+		hasNics = vmHasNics(ctx, conn, utils.StringValue(uuid))
+	}
 
 	var waitForIPTimeout time.Duration
 	if d.Get("power_state") == "ON" && hasNics {
@@ -1482,7 +1571,7 @@ func ResourceNutanixVirtualMachineV2Create(ctx context.Context, d *schema.Resour
 		}
 	}
 
-	return ResourceNutanixVirtualMachineV2Read(ctx, d, meta)
+	return append(warnings, ResourceNutanixVirtualMachineV2Read(ctx, d, meta)...)
 }
 
 func ResourceNutanixVirtualMachineV2Read(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {

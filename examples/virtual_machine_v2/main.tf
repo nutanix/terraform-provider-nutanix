@@ -506,6 +506,38 @@ resource "nutanix_virtual_machine_v2" "example-14" {
   wait_for_ip_routable = true
 }
 
+# create a virtual machine from a template, disks/cd_roms/nics/gpus not declared are inherited from the template
+data "nutanix_templates_v2" "vm-template" {
+  filter = "templateName eq '${var.template_name}'"
+}
+
+resource "nutanix_virtual_machine_v2" "example-15" {
+  name                 = "tf-example-vm-from-template"
+  num_cores_per_socket = 1
+  num_sockets          = 2
+  memory_size_bytes    = 4 * 1024 * 1024 * 1024
+  cluster {
+    ext_id = local.cluster_ext_id
+  }
+  create_from {
+    template_reference {
+      ext_id = data.nutanix_templates_v2.vm-template.templates[0].ext_id
+      # version_id defaults to the active version of the template
+    }
+  }
+}
+
+# create a virtual machine as a clone of another virtual machine
+resource "nutanix_virtual_machine_v2" "example-16" {
+  name                 = "tf-example-vm-clone"
+  num_cores_per_socket = 1
+  num_sockets          = 2
+  create_from {
+    vm_reference {
+      ext_id = nutanix_virtual_machine_v2.example-3.id
+    }
+  }
+}
 
 # list all virtual machines
 data "nutanix_virtual_machines_v2" "vms" {}

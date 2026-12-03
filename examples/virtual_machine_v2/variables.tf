@@ -28,3 +28,6 @@ variable "image_name" {
 variable "unattend_xml_path" {
   type = string
 }
+variable "template_name" {
+  type = string
+}
