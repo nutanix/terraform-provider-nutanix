@@ -55,6 +55,7 @@ func ResourceNutanixVirtualMachineV2() *schema.Resource {
 		Importer: &schema.ResourceImporter{
 			StateContext: schema.ImportStatePassthroughContext,
 		},
+		CustomizeDiff: resourceNutanixVirtualMachineV2CustomizeDiff,
 		Schema: map[string]*schema.Schema{
 			"ext_id": {
 				Type:     schema.TypeString,
@@ -1536,6 +1537,10 @@ func setWaitForIPDefaultsIfUnset(d *schema.ResourceData) error {
 func ResourceNutanixVirtualMachineV2Update(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	conn := meta.(*conns.Client).VmmAPI
 
+	// Keep the prior state when a step fails, so a change the API rejected (for example
+	// a disk resize) is not recorded as applied. Cleared before the final read below.
+	d.Partial(true)
+
 	// Power Off of VM is required for specific VM update operations.
 	isCpuHotplugEnabled := d.Get("is_cpu_hotplug_enabled").(bool)
 	if checkForHotPlugChanges(d) || (!isCpuHotplugEnabled && d.HasChange("num_sockets")) || checkMemoryAndSocketsDecreased(d) {
@@ -2331,6 +2336,7 @@ func ResourceNutanixVirtualMachineV2Update(ctx context.Context, d *schema.Resour
 		}
 	}
 
+	d.Partial(false)
 	return ResourceNutanixVirtualMachineV2Read(ctx, d, meta)
 }
 
@@ -3532,6 +3538,58 @@ func callForPowerOnVM(ctx context.Context, conn *vmm.Client, d *schema.ResourceD
 	log.Printf("[DEBUG] Power-on failed after %d attempts; last error: %v", maxPowerRetries, lastErr)
 	return diag.Errorf("error waiting for virtual machine (%s) to power on after %d attempts: %s",
 		utils.StringValue(taskUUID), maxPowerRetries, lastErr)
+}
+
+func resourceNutanixVirtualMachineV2CustomizeDiff(_ context.Context, d *schema.ResourceDiff, _ interface{}) error {
+	if d.Id() == "" || !d.HasChange("disks") {
+		return nil
+	}
+	oldDisks, newDisks := d.GetChange("disks")
+	return checkDiskSizesNotDecreased(common.InterfaceToSlice(oldDisks), common.InterfaceToSlice(newDisks))
+}
+
+// checkDiskSizesNotDecreased rejects a plan that shrinks an existing disk, matched by
+// ext_id as in diffConfig: the API only allows a disk to grow.
+func checkDiskSizesNotDecreased(oldDisks, newDisks []interface{}) error {
+	oldSizes := make(map[string]int, len(oldDisks))
+	for _, disk := range oldDisks {
+		if extID, size := diskExtIDAndSize(disk); extID != "" && size > 0 {
+			oldSizes[extID] = size
+		}
+	}
+	for _, disk := range newDisks {
+		extID, size := diskExtIDAndSize(disk)
+		if oldSize, ok := oldSizes[extID]; ok && size > 0 && size < oldSize {
+			return fmt.Errorf("disk %s: disk_size_bytes cannot be decreased from %d to %d, disks can only grow", extID, oldSize, size)
+		}
+	}
+	return nil
+}
+
+func diskExtIDAndSize(disk interface{}) (string, int) {
+	diskMap, ok := disk.(map[string]interface{})
+	if !ok {
+		return "", 0
+	}
+	extID, _ := diskMap["ext_id"].(string)
+	backingInfo := common.InterfaceToSlice(diskMap["backing_info"])
+	if len(backingInfo) == 0 {
+		return extID, 0
+	}
+	backingInfoMap, ok := backingInfo[0].(map[string]interface{})
+	if !ok {
+		return extID, 0
+	}
+	vmDisk := common.InterfaceToSlice(backingInfoMap["vm_disk"])
+	if len(vmDisk) == 0 {
+		return extID, 0
+	}
+	vmDiskMap, ok := vmDisk[0].(map[string]interface{})
+	if !ok {
+		return extID, 0
+	}
+	size, _ := vmDiskMap["disk_size_bytes"].(int)
+	return extID, size
 }
 
 func diffConfig(oldValue []interface{}, newValue []interface{}) ([]interface{}, []interface{}, []interface{}) {

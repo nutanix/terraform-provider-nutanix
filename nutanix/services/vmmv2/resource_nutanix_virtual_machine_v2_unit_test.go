@@ -601,3 +601,47 @@ func TestWaitForIPSchemaDefaults(t *testing.T) {
 		t.Errorf("wait_for_ip_routable default = %v, want %v", got, defaultWaitForIPRoutable)
 	}
 }
+
+func diskState(extID string, sizeBytes int) map[string]interface{} {
+	return map[string]interface{}{
+		"ext_id": extID,
+		"backing_info": []interface{}{
+			map[string]interface{}{
+				"vm_disk": []interface{}{
+					map[string]interface{}{"disk_size_bytes": sizeBytes},
+				},
+			},
+		},
+	}
+}
+
+func TestUnitCheckDiskSizesNotDecreased(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		oldDisk []interface{}
+		newDisk []interface{}
+		wantErr bool
+	}{
+		{name: "grow", oldDisk: []interface{}{diskState("d1", 10)}, newDisk: []interface{}{diskState("d1", 20)}},
+		{name: "same", oldDisk: []interface{}{diskState("d1", 10)}, newDisk: []interface{}{diskState("d1", 10)}},
+		{name: "shrink", oldDisk: []interface{}{diskState("d1", 20)}, newDisk: []interface{}{diskState("d1", 10)}, wantErr: true},
+		{name: "shrink matched by ext_id", oldDisk: []interface{}{diskState("d1", 5), diskState("d2", 20)}, newDisk: []interface{}{diskState("d2", 10)}, wantErr: true},
+		{name: "new disk smaller than a removed one", oldDisk: []interface{}{diskState("d1", 20)}, newDisk: []interface{}{diskState("", 10)}},
+		{name: "size unset", oldDisk: []interface{}{diskState("d1", 20)}, newDisk: []interface{}{diskState("d1", 0)}},
+		{name: "volume group disk", oldDisk: []interface{}{map[string]interface{}{"ext_id": "d1", "backing_info": []interface{}{map[string]interface{}{}}}}, newDisk: []interface{}{diskState("d1", 10)}},
+		{name: "nil entries", oldDisk: []interface{}{nil}, newDisk: []interface{}{nil}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			err := checkDiskSizesNotDecreased(tt.oldDisk, tt.newDisk)
+			if tt.wantErr {
+				require.ErrorContains(t, err, "cannot be decreased")
+			} else {
+				require.NoError(t, err)
+			}
+		})
+	}
+}
