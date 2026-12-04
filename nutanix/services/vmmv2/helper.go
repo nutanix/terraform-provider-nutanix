@@ -2,6 +2,7 @@ package vmmv2
 
 import (
 	"context"
+	"log"
 	"strings"
 	"time"
 
@@ -58,36 +59,74 @@ func isVmmNotFoundErr(err error) bool {
 		(strings.Contains(msg, "not found") && strings.Contains(msg, "vm"))
 }
 
-// StripDataSourceFromDiskBackingInfo removes the data_source key from a disk's backing_info.vm_disk map.
-// Call this on each updated disk map before expanding for UpdateDiskById so the API accepts the payload.
-func StripDataSourceFromDiskBackingInfo(disk interface{}) {
-	diskMap, ok := disk.(map[string]interface{})
+func backingVMDisk(backingInfo *config.OneOfDiskBackingInfo) (config.VmDisk, bool) {
+	if backingInfo == nil {
+		return config.VmDisk{}, false
+	}
+	vmDisk, ok := backingInfo.GetValue().(config.VmDisk)
+	return vmDisk, ok
+}
+
+// buildDiskUpdateSpec returns the UpdateDiskById body for a disk and whether it differs
+// from the current disk. The body starts from the disk as returned by the API, so values
+// the API treats as non-updatable are sent back unchanged. The data source and storage
+// container are dropped (the API rejects them on update), then the configured address,
+// size and flash mode are applied when they differ from the current ones.
+func buildDiskUpdateSpec(current, desired config.Disk) (config.Disk, bool) {
+	currentVMDisk, ok := backingVMDisk(current.BackingInfo)
 	if !ok {
-		return
+		return desired, true
 	}
-	backingInfoRaw, ok := diskMap["backing_info"]
-	if !ok {
-		return
+
+	body := current
+	changed := false
+
+	if want := desired.DiskAddress; want != nil {
+		address := config.DiskAddress{}
+		if current.DiskAddress != nil {
+			address = *current.DiskAddress
+		}
+		if want.BusType != nil && (address.BusType == nil || *address.BusType != *want.BusType) {
+			address.BusType = want.BusType
+			changed = true
+		}
+		if want.Index != nil && (address.Index == nil || *address.Index != *want.Index) {
+			address.Index = utils.IntPtr(*want.Index)
+			changed = true
+		}
+		body.DiskAddress = &address
 	}
-	backingInfoSlice, ok := backingInfoRaw.([]interface{})
-	if !ok || len(backingInfoSlice) == 0 {
-		return
+
+	vmDisk := currentVMDisk
+	vmDisk.DataSource = nil
+	vmDisk.StorageContainer = nil
+	if desiredVMDisk, ok := backingVMDisk(desired.BackingInfo); ok {
+		if size := desiredVMDisk.DiskSizeBytes; size != nil && (vmDisk.DiskSizeBytes == nil || *vmDisk.DiskSizeBytes != *size) {
+			vmDisk.DiskSizeBytes = utils.Int64Ptr(*size)
+			changed = true
+		}
+		if want := desiredVMDisk.StorageConfig; want != nil && want.IsFlashModeEnabled != nil {
+			currentConfig := vmDisk.StorageConfig
+			currentFlashMode := currentConfig != nil && currentConfig.IsFlashModeEnabled != nil && *currentConfig.IsFlashModeEnabled
+			if *want.IsFlashModeEnabled != currentFlashMode {
+				storageConfig := config.NewVmDiskStorageConfig()
+				if currentConfig != nil {
+					*storageConfig = *currentConfig
+				}
+				storageConfig.IsFlashModeEnabled = utils.BoolPtr(*want.IsFlashModeEnabled)
+				vmDisk.StorageConfig = storageConfig
+				changed = true
+			}
+		}
 	}
-	backingInfoMap, ok := backingInfoSlice[0].(map[string]interface{})
-	if !ok {
-		return
+	if vmDisk.ObjectType_ == nil {
+		vmDisk.ObjectType_ = config.NewVmDisk().ObjectType_
 	}
-	vmDiskArray, ok := backingInfoMap["vm_disk"].([]interface{})
-	if !ok || len(vmDiskArray) == 0 {
-		return
-	}
-	vmDiskMap, ok := vmDiskArray[0].(map[string]interface{})
-	if !ok {
-		return
-	}
-	if vmDiskMap["data_source"] != nil {
-		delete(vmDiskMap, "data_source")
-	}
+	backingInfo := config.NewOneOfDiskBackingInfo()
+	backingInfo.SetValue(vmDisk)
+	body.BackingInfo = backingInfo
+
+	return body, changed
 }
 
 func waitForDiskTask(ctx context.Context, d *schema.ResourceData, meta interface{}, taskUUID *string, timeoutType string, operation string) diag.Diagnostics {
@@ -143,19 +182,42 @@ func ApplyDiskDeletions(ctx context.Context, d *schema.ResourceData, meta interf
 }
 
 // ApplyDiskUpdates updates the given disks on the VM and waits for each task.
-// Strips data_source from each disk's backing_info before sending.
+// Each request body is built from the disk as currently returned by the API (see buildDiskUpdateSpec).
 func ApplyDiskUpdates(ctx context.Context, d *schema.ResourceData, meta interface{}, conn *vmm.Client, vmID string, updatedDisks []interface{}, expandDisk ExpandDiskFunc) diag.Diagnostics {
 	if len(updatedDisks) == 0 {
 		return nil
 	}
 	for _, disk := range updatedDisks {
-		StripDataSourceFromDiskBackingInfo(disk)
 		diskInputs := expandDisk([]interface{}{disk})
 		if len(diskInputs) == 0 {
 			continue
 		}
-		diskInput := diskInputs[0]
-		diskExtID := diskInput.ExtId
+		diskExtID := diskInputs[0].ExtId
+		if diskExtID == nil {
+			return diag.Errorf("error while updating Disk : missing disk ext_id")
+		}
+
+		getDiskByIdRequest := import1.GetDiskByIdRequest{
+			VmExtId: utils.StringPtr(vmID),
+			ExtId:   diskExtID,
+		}
+		readDiskResp, err := conn.VMAPIInstance.GetDiskById(ctx, &getDiskByIdRequest)
+		if err != nil {
+			return diag.Errorf("error while fetching Disk %s : %v", utils.StringValue(diskExtID), err)
+		}
+		if readDiskResp.Data == nil {
+			return diag.Errorf("error while fetching Disk %s : empty response", utils.StringValue(diskExtID))
+		}
+		currentDisk, ok := readDiskResp.Data.GetValue().(config.Disk)
+		if !ok {
+			return diag.Errorf("error while fetching Disk %s : unexpected response type %T", utils.StringValue(diskExtID), readDiskResp.Data.GetValue())
+		}
+
+		diskInput, changed := buildDiskUpdateSpec(currentDisk, diskInputs[0])
+		if !changed {
+			log.Printf("[DEBUG] Disk %s already matches the configuration, skipping update", utils.StringValue(diskExtID))
+			continue
+		}
 
 		getVmByIdRequest := import1.GetVmByIdRequest{
 			ExtId: utils.StringPtr(vmID),
