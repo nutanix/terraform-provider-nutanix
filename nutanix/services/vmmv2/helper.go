@@ -69,9 +69,9 @@ func backingVMDisk(backingInfo *config.OneOfDiskBackingInfo) (config.VmDisk, boo
 
 // buildDiskUpdateSpec returns the UpdateDiskById body for a disk and whether it differs
 // from the current disk. The body starts from the disk as returned by the API, so values
-// the API treats as non-updatable are sent back unchanged. The data source and storage
-// container are dropped (the API rejects them on update), then the configured address,
-// size and flash mode are applied when they differ from the current ones.
+// the API treats as non-updatable, such as the data source and storage container, are
+// sent back unchanged. The configured address, size and flash mode are applied when they
+// differ from the current ones.
 func buildDiskUpdateSpec(current, desired config.Disk) (config.Disk, bool) {
 	currentVMDisk, ok := backingVMDisk(current.BackingInfo)
 	if !ok {
@@ -98,8 +98,6 @@ func buildDiskUpdateSpec(current, desired config.Disk) (config.Disk, bool) {
 	}
 
 	vmDisk := currentVMDisk
-	vmDisk.DataSource = nil
-	vmDisk.StorageContainer = nil
 	if desiredVMDisk, ok := backingVMDisk(desired.BackingInfo); ok {
 		if size := desiredVMDisk.DiskSizeBytes; size != nil && (vmDisk.DiskSizeBytes == nil || *vmDisk.DiskSizeBytes != *size) {
 			vmDisk.DiskSizeBytes = utils.Int64Ptr(*size)

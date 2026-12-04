@@ -80,16 +80,20 @@ func TestUnitBuildDiskUpdateSpec(t *testing.T) {
 
 	const gib = int64(1024 * 1024 * 1024)
 
-	t.Run("resize keeps the current disk without data source and container", func(t *testing.T) {
+	t.Run("resize keeps the current data source and container", func(t *testing.T) {
 		t.Parallel()
-		body, changed := buildDiskUpdateSpec(apiDisk(10*gib), configDisk(20*gib, nil))
+		current := apiDisk(10 * gib)
+		currentVMDisk, _ := backingVMDisk(current.BackingInfo)
+		body, changed := buildDiskUpdateSpec(current, configDisk(20*gib, nil))
 		require.True(t, changed)
 
 		vmDisk, ok := backingVMDisk(body.BackingInfo)
 		require.True(t, ok)
 		require.Equal(t, 20*gib, *vmDisk.DiskSizeBytes)
-		require.Nil(t, vmDisk.DataSource)
-		require.Nil(t, vmDisk.StorageContainer)
+		require.NotNil(t, vmDisk.DataSource)
+		require.NotNil(t, vmDisk.StorageContainer)
+		require.Equal(t, currentVMDisk.DataSource, vmDisk.DataSource)
+		require.Equal(t, currentVMDisk.StorageContainer, vmDisk.StorageContainer)
 		require.Equal(t, "vmdisk-1", *vmDisk.DiskExtId)
 		require.Equal(t, "serial-1", *vmDisk.SerialId)
 		require.Equal(t, "disk-1", *body.ExtId)
