@@ -21,6 +21,8 @@
   - **Nutanix Central Domain Registration** :
     - **Registered Domain**: `nutanix_registered_domain_v2` (Beta) Configure and manage registered domains in Nutanix Central. [#1264](https://github.com/nutanix/terraform-provider-nutanix/issues/1264)
     - **Local Domain**: `nutanix_local_domain_v2` (Beta)  Configure and manage operations on the local domain. [#1264](https://github.com/nutanix/terraform-provider-nutanix/issues/1264)
+  - **Nutanix Database Service (NDB)** :
+    - **Compute Scale**: `nutanix_ndb_dbserver_compute_scale` Perform vertical compute scaling for NDB Database Server VMs.
 
 - **New Data Sources:**
   - **Service Provider Tenant Membership**:

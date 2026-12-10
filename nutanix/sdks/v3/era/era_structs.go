@@ -1055,6 +1055,11 @@ type DatabaseScale struct {
 	Actionarguments []*Actionarguments `json:"actionArguments,omitempty"`
 }
 
+// ScaleDBServerRequest defines the payload for vertical compute scaling
+type ScaleDBServerRequest struct {
+	TargetComputeProfileID string `json:"targetComputeProfileId"`
+}
+
 type ProfileProperties struct {
 	Name        *string `json:"name,omitempty"`
 	Value       *string `json:"value,omitempty"`
