@@ -27,7 +27,7 @@ Provides Nutanix resource toInserts the Nutanix Guest Tools installation and con
 ##############################################
 resource "nutanix_ngt_insert_iso_v2" "example"{
     ext_id = "ab520e1d-4950-1db1-917f-a9e2ea35b8e3"
-    capablities = ["VSS_SNAPSHOT"]
+    capabilities = ["VSS_SNAPSHOT"]
     is_config_only = false
 }
 ```
@@ -37,7 +37,8 @@ resource "nutanix_ngt_insert_iso_v2" "example"{
 The following arguments are supported:
 
 * `ext_id`: (Required) uuid of the Virtual Machine.
-* `capablities`:(Optional) The list of the application names that are enabled on the guest VM. [`SELF_SERVICE_RESTORE`, `VSS_SNAPSHOT`]
+* `capabilities`:(Optional) The list of the application names that are enabled on the guest VM. [`SELF_SERVICE_RESTORE`, `VSS_SNAPSHOT`]
+* `capablities`: **Deprecated**, use `capabilities` instead. Will be removed in a future major release.
 * `is_config_only`:(Optional) Indicates that the Nutanix Guest Tools are already installed on the guest VM, and the ISO is being inserted to update the configuration of these tools.
 * `action`: (Optional) Default value: "insert". Accepted values: "insert" → Mounts the specified ISO image to the VM’s CD-ROM, "eject" → Unmounts (ejects) the ISO image from the VM’s CD-ROM.
 
@@ -46,7 +47,8 @@ The following arguments are supported:
 
 The following attributes are exported:
 * `ext_id`: uuid of the Virtual Machine.
-* `capablities`: The list of the application names that are enabled on the guest VM. [`SELF_SERVICE_RESTORE`, `VSS_SNAPSHOT`]
+* `capabilities`: The list of the application names that are enabled on the guest VM. [`SELF_SERVICE_RESTORE`, `VSS_SNAPSHOT`]
+* `capablities`: **Deprecated**, use `capabilities` instead. Will be removed in a future major release.
 * `is_enabled`: The entities being qualified by the Authorization Policy.
 * `version`: Version of Nutanix Guest Tools installed on the VM.
 * `is_installed`: Indicates whether Nutanix Guest Tools is installed on the VM or not.

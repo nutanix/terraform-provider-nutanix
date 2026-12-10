@@ -302,7 +302,7 @@ func testNGTConfig() string {
 			reboot_preference {
 				schedule_type = "IMMEDIATE"
 			}
-			capablities = ["VSS_SNAPSHOT"]
+			capabilities = ["VSS_SNAPSHOT"]
 			depends_on = [nutanix_virtual_machine_v2.rtest]
 		}
 	`

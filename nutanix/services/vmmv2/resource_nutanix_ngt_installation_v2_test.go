@@ -38,9 +38,9 @@ func TestAccV2NutanixNGTInstallationResource_InstallNGTWithRebootPreferenceSetTo
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_reachable", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_enabled", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_iso_inserted", "false"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.#", "2"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.0", "SELF_SERVICE_RESTORE"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.1", "VSS_SNAPSHOT"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.#", "2"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.0", "SELF_SERVICE_RESTORE"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.1", "VSS_SNAPSHOT"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "reboot_preference.0.schedule_type", "IMMEDIATE"),
 				),
 			},
@@ -58,9 +58,9 @@ func TestAccV2NutanixNGTInstallationResource_InstallNGTWithRebootPreferenceSetTo
 					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "is_reachable", "true"),
 					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "is_enabled", "true"),
 					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "is_iso_inserted", "false"),
-					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "capablities.#", "2"),
-					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "capablities.0", "SELF_SERVICE_RESTORE"),
-					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "capablities.1", "VSS_SNAPSHOT"),
+					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "capabilities.#", "2"),
+					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "capabilities.0", "SELF_SERVICE_RESTORE"),
+					resource.TestCheckResourceAttr(datasourceNameNGTConfiguration, "capabilities.1", "VSS_SNAPSHOT"),
 				),
 			},
 		},
@@ -90,9 +90,9 @@ func TestAccV2NutanixNGTInstallationResource_InstallNGTWithRebootPreferenceSetTo
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_reachable", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_enabled", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_iso_inserted", "false"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.#", "2"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.0", "SELF_SERVICE_RESTORE"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.1", "VSS_SNAPSHOT"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.#", "2"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.0", "SELF_SERVICE_RESTORE"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.1", "VSS_SNAPSHOT"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "reboot_preference.0.schedule_type", "LATER"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "reboot_preference.0.schedule.0.start_time", "2026-08-01T00:00:00Z"),
 				),
@@ -123,9 +123,9 @@ func TestAccV2NutanixNGTInstallationResource_InstallNGTWithRebootPreferenceSetTo
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_installed", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_reachable", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_iso_inserted", "false"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.#", "2"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.0", "SELF_SERVICE_RESTORE"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.1", "VSS_SNAPSHOT"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.#", "2"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.0", "SELF_SERVICE_RESTORE"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.1", "VSS_SNAPSHOT"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "reboot_preference.0.schedule_type", "SKIP"),
 				),
 			},
@@ -169,13 +169,13 @@ func TestAccV2NutanixNGTInstallationResource_UpdateNGT(t *testing.T) {
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_enabled", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_reachable", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_iso_inserted", "false"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.#", "2"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.0", "SELF_SERVICE_RESTORE"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.1", "VSS_SNAPSHOT"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.#", "2"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.0", "SELF_SERVICE_RESTORE"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.1", "VSS_SNAPSHOT"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "reboot_preference.0.schedule_type", "IMMEDIATE"),
 				),
 			},
-			// test update, change capablities, remove SELF_SERVICE_RESTORE
+			// test update, change capabilities, remove SELF_SERVICE_RESTORE
 			{
 				Config: testPreEnvConfig(vmName, r) + testNGTInstallationResourceUpdateConfig(`["VSS_SNAPSHOT"]`, "true"),
 				Check: resource.ComposeTestCheckFunc(
@@ -183,8 +183,8 @@ func TestAccV2NutanixNGTInstallationResource_UpdateNGT(t *testing.T) {
 					resource.TestCheckResourceAttrSet(resourceNameNGTInstallation, "ext_id"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_installed", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_iso_inserted", "false"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.#", "1"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.0", "VSS_SNAPSHOT"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.#", "1"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.0", "VSS_SNAPSHOT"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "reboot_preference.0.schedule_type", "IMMEDIATE"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_reachable", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_enabled", "true"),
@@ -198,7 +198,7 @@ func TestAccV2NutanixNGTInstallationResource_UpdateNGT(t *testing.T) {
 					resource.TestCheckResourceAttrSet(resourceNameNGTInstallation, "ext_id"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_installed", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_iso_inserted", "false"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.#", "0"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.#", "0"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "reboot_preference.0.schedule_type", "IMMEDIATE"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_reachable", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_enabled", "true"),
@@ -216,7 +216,7 @@ func TestAccV2NutanixNGTInstallationResource_UpdateNGT(t *testing.T) {
 					resource.TestCheckResourceAttrSet(resourceNameNGTInstallation, "ext_id"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_installed", "true"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_iso_inserted", "false"),
-					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capablities.#", "0"),
+					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "capabilities.#", "0"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "reboot_preference.0.schedule_type", "IMMEDIATE"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_reachable", "false"),
 					resource.TestCheckResourceAttr(resourceNameNGTInstallation, "is_enabled", "false"),
@@ -237,7 +237,7 @@ func testNGTInstallationResourceConfigIMMEDIATEReboot() string {
 		reboot_preference {
 			schedule_type = "IMMEDIATE"
 		}
-		capablities = ["SELF_SERVICE_RESTORE","VSS_SNAPSHOT"]
+		capabilities = ["SELF_SERVICE_RESTORE","VSS_SNAPSHOT"]
 	}`
 }
 
@@ -253,7 +253,7 @@ func testNGTInstallationResourceUpdateConfig(capabilities, isEnabled string) str
 		reboot_preference {
 			schedule_type = "IMMEDIATE"
 		}
-		capablities = %s
+		capabilities = %s
 		is_enabled = %s
 	}
 	`, capabilities, isEnabled)
@@ -270,7 +270,7 @@ func testNGTInstallationResourceConfigSKIPReboot() string {
 		reboot_preference {
 			schedule_type = "SKIP"
 		}
-		capablities = ["SELF_SERVICE_RESTORE","VSS_SNAPSHOT"]
+		capabilities = ["SELF_SERVICE_RESTORE","VSS_SNAPSHOT"]
 	}`
 }
 
@@ -289,7 +289,7 @@ func testNGTInstallationResourceConfigLATERReboot() string {
 				start_time = "2026-08-01T00:00:00Z"
 			}
 		}
-		capablities = ["SELF_SERVICE_RESTORE","VSS_SNAPSHOT"]
+		capabilities = ["SELF_SERVICE_RESTORE","VSS_SNAPSHOT"]
 	}`
 }
 
@@ -303,7 +303,7 @@ func testNGTInstallationResourceWithoutVMExtIDConfig() string {
 			reboot_preference {
 				schedule_type = "IMMEDIATE"
 			}
-			capablities = ["VSS_SNAPSHOT"]
+			capabilities = ["VSS_SNAPSHOT"]
 		}`
 }
 

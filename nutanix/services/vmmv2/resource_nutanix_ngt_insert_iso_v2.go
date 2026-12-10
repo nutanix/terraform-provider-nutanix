@@ -32,10 +32,22 @@ func ResourceNutanixNGTInsertIsoV2() *schema.Resource {
 				Type:     schema.TypeString,
 				Required: true,
 			},
-			"capablities": {
-				Type:     schema.TypeList,
-				Optional: true,
-				Computed: true,
+			ngtCapabilitiesKey: {
+				Type:          schema.TypeList,
+				Optional:      true,
+				Computed:      true,
+				ConflictsWith: []string{ngtCapabilitiesDeprecatedKey},
+				Elem: &schema.Schema{
+					Type:         schema.TypeString,
+					ValidateFunc: validation.StringInSlice([]string{"SELF_SERVICE_RESTORE", "VSS_SNAPSHOT"}, false),
+				},
+			},
+			ngtCapabilitiesDeprecatedKey: {
+				Type:          schema.TypeList,
+				Optional:      true,
+				Computed:      true,
+				Deprecated:    ngtCapabilitiesDeprecationMsg,
+				ConflictsWith: []string{ngtCapabilitiesKey},
 				Elem: &schema.Schema{
 					Type:         schema.TypeString,
 					ValidateFunc: validation.StringInSlice([]string{"SELF_SERVICE_RESTORE", "VSS_SNAPSHOT"}, false),
@@ -119,7 +131,7 @@ func ResourceNutanixNGTInsertIsoV2Create(ctx context.Context, d *schema.Resource
 		body := &vmmConfig.GuestToolsInsertConfig{}
 
 		// prepare the body
-		if capabilities, ok := d.GetOk("capablities"); ok {
+		if capabilities, ok := d.GetOk(ngtCapabilitiesConfigKey(d)); ok {
 			capabilitiesList := capabilities.([]interface{})
 			capabilitiesSet := make(map[vmmConfig.NgtCapability]bool)
 			// capabilitiesListStr := make([]string, len(capabilitiesList))
@@ -228,7 +240,7 @@ func ResourceNutanixNGTInsertIsoV2Read(ctx context.Context, d *schema.ResourceDa
 	if err := d.Set("is_iso_inserted", getResp.IsIsoInserted); err != nil {
 		return diag.FromErr(err)
 	}
-	if err := d.Set("capablities", flattenCapabilities(getResp.Capabilities)); err != nil {
+	if err := setNgtCapabilities(d, flattenCapabilities(getResp.Capabilities)); err != nil {
 		return diag.FromErr(err)
 	}
 	if err := d.Set("available_version", getResp.AvailableVersion); err != nil {

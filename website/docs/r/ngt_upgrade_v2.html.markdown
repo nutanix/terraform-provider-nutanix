@@ -51,7 +51,8 @@ The schedule attribute supports the following:
 
 The following attributes are exported:
 * `ext_id`: uuid of the Virtual Machine.
-* `capablities`: The list of the application names that are enabled on the guest VM. [`SELF_SERVICE_RESTORE`, `VSS_SNAPSHOT`]
+* `capabilities`: The list of the application names that are enabled on the guest VM. [`SELF_SERVICE_RESTORE`, `VSS_SNAPSHOT`]
+* `capablities`: **Deprecated**, use `capabilities` instead. Will be removed in a future major release.
 * `is_enabled`: The entities being qualified by the Authorization Policy.
 * `version`: Version of Nutanix Guest Tools installed on the VM.
 * `is_installed`: Indicates whether Nutanix Guest Tools is installed on the VM or not.
