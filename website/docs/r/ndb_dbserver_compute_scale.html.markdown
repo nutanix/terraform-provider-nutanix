@@ -9,7 +9,13 @@ description: |-
 
 # nutanix_ndb_dbserver_compute_scale
 
-Provides a resource to perform vertical compute scaling of NDB DB server VMs based on the input parameters.
+Provides a resource to scale the CPU and memory of an existing NDB Database Server VM to a compute profile.
+
+`terraform apply` submits the scale request and waits until the NDB operation completes or fails. The wait uses the same polling as database creation. The default wait is **75 minutes** for create and update.
+
+Changing `compute_profile_id` scales that same VM again. `terraform destroy` removes this resource from state only. It does not return the VM to the previous size.
+
+~> **Note:** Vertical scaling restarts the Database Server VM. Plan a maintenance window before applying this resource.
 
 ## Example Usage
 
@@ -17,15 +23,21 @@ Provides a resource to perform vertical compute scaling of NDB DB server VMs bas
 resource "nutanix_ndb_dbserver_compute_scale" "scale" {
   dbserver_id        = "{{ dbserver_id }}"
   compute_profile_id = "{{ compute_profile_id }}"
+
+  timeouts {
+    create = "75m"
+    update = "75m"
+  }
 }
 ```
 
 ## Argument Reference
 
-* `dbserver_id`: (Required) The UUID of the DB server VM to scale.
-* `compute_profile_id`: (Required) The ID of the target compute profile for scaling.
+* `dbserver_id`: (Required) UUID of the Database Server VM to scale. Changing this value replaces the resource. The previous VM is left at its current size.
+* `compute_profile_id`: (Required) UUID of the compute profile to apply. Changing this value scales the same VM again.
+* `timeouts`: (Optional) How long Terraform waits for the NDB operation. `create` and `update` each default to 75 minutes.
 
 ## Attributes Reference
 
-* `operation_id`: The ID of the asynchronous operation triggered by the scale action.
-* `id`: A composite ID in the format `dbserver_id/operation_id`.
+* `id`: UUID of the Database Server VM.
+* `operation_id`: ID of the latest scale operation. Use this to find the task in NDB.
