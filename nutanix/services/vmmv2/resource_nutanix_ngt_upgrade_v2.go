@@ -75,9 +75,17 @@ func ResourceNutanixNGTUpgradeV2() *schema.Resource {
 				Type:     schema.TypeBool,
 				Computed: true,
 			},
-			"capablities": {
+			ngtCapabilitiesKey: {
 				Type:     schema.TypeList,
 				Computed: true,
+				Elem: &schema.Schema{
+					Type: schema.TypeString,
+				},
+			},
+			ngtCapabilitiesDeprecatedKey: {
+				Type:       schema.TypeList,
+				Computed:   true,
+				Deprecated: ngtCapabilitiesDeprecationMsg,
 				Elem: &schema.Schema{
 					Type: schema.TypeString,
 				},
@@ -238,7 +246,7 @@ func ResourceNutanixNGTUpgradeV2Read(ctx context.Context, d *schema.ResourceData
 	if err := d.Set("is_iso_inserted", getResp.IsIsoInserted); err != nil {
 		return diag.FromErr(err)
 	}
-	if err := d.Set("capablities", flattenCapabilities(getResp.Capabilities)); err != nil {
+	if err := setNgtCapabilities(d, flattenCapabilities(getResp.Capabilities)); err != nil {
 		return diag.FromErr(err)
 	}
 	if err := d.Set("available_version", getResp.AvailableVersion); err != nil {

@@ -52,51 +52,28 @@ func ResourceNutanixNGTInstallationV2() *schema.Resource {
 					},
 				},
 			},
-			"capablities": {
-				Type:     schema.TypeList,
-				Optional: true,
-				Computed: true,
+			ngtCapabilitiesKey: {
+				Type:          schema.TypeList,
+				Optional:      true,
+				Computed:      true,
+				ConflictsWith: []string{ngtCapabilitiesDeprecatedKey},
 				Elem: &schema.Schema{
 					Type:         schema.TypeString,
 					ValidateFunc: validation.StringInSlice([]string{"SELF_SERVICE_RESTORE", "VSS_SNAPSHOT"}, false),
 				},
-				DiffSuppressFunc: func(k, old, new string, d *schema.ResourceData) bool {
-					log.Printf("[DEBUG] DiffSuppressFunc for capablities")
-
-					if d.HasChange("capablities") {
-						oldCap, newCap := d.GetChange("capablities")
-						log.Printf("[DEBUG] oldCap : %v", oldCap)
-						log.Printf("[DEBUG] newCap : %v", newCap)
-
-						oldList := oldCap.([]interface{})
-						newList := newCap.([]interface{})
-
-						if len(oldList) != len(newList) {
-							log.Printf("[DEBUG] capablities are different")
-							return false
-						}
-
-						sort.SliceStable(oldList, func(i, j int) bool {
-							return oldList[i].(string) < oldList[j].(string)
-						})
-						sort.SliceStable(newList, func(i, j int) bool {
-							return newList[i].(string) < newList[j].(string)
-						})
-
-						aJSON, _ := json.Marshal(oldList)
-						log.Printf("[DEBUG] oldList : %s", aJSON)
-						aJSON, _ = json.Marshal(newList)
-						log.Printf("[DEBUG] newList : %s", aJSON)
-
-						if reflect.DeepEqual(oldList, newList) {
-							log.Printf("[DEBUG] capablities are same")
-							return true
-						}
-						log.Printf("[DEBUG] capablities are different")
-						return false
-					}
-					return false
+				DiffSuppressFunc: suppressNgtCapabilitiesOrderDiff(ngtCapabilitiesKey),
+			},
+			ngtCapabilitiesDeprecatedKey: {
+				Type:          schema.TypeList,
+				Optional:      true,
+				Computed:      true,
+				Deprecated:    ngtCapabilitiesDeprecationMsg,
+				ConflictsWith: []string{ngtCapabilitiesKey},
+				Elem: &schema.Schema{
+					Type:         schema.TypeString,
+					ValidateFunc: validation.StringInSlice([]string{"SELF_SERVICE_RESTORE", "VSS_SNAPSHOT"}, false),
 				},
+				DiffSuppressFunc: suppressNgtCapabilitiesOrderDiff(ngtCapabilitiesDeprecatedKey),
 			},
 			"reboot_preference": {
 				Type:     schema.TypeList,
@@ -188,7 +165,7 @@ func ResourceNutanixNGTInstallationV4Create(ctx context.Context, d *schema.Resou
 	args["If-Match"] = getEtagHeader(readResp, conn)
 
 	// prepare the body
-	if capabilities, ok := d.GetOk("capablities"); ok && len(capabilities.([]interface{})) > 0 {
+	if capabilities, ok := d.GetOk(ngtCapabilitiesConfigKey(d)); ok && len(capabilities.([]interface{})) > 0 {
 		capabilitiesList := make([]vmmConfig.NgtCapability, 0)
 		const two, three = 2, 3
 		capabilityMap := map[string]interface{}{
@@ -319,7 +296,7 @@ func ResourceNutanixNGTInstallationV4Read(ctx context.Context, d *schema.Resourc
 	if err := d.Set("is_iso_inserted", getResp.IsIsoInserted); err != nil {
 		return diag.FromErr(err)
 	}
-	if err := d.Set("capablities", flattenCapabilities(getResp.Capabilities)); err != nil {
+	if err := setNgtCapabilities(d, flattenCapabilities(getResp.Capabilities)); err != nil {
 		return diag.FromErr(err)
 	}
 	if err := d.Set("available_version", getResp.AvailableVersion); err != nil {
@@ -368,8 +345,8 @@ func ResourceNutanixNGTInstallationV4Update(ctx context.Context, d *schema.Resou
 	//updateSpec.IsVssSnapshotCapable = getResp.IsVssSnapshotCapable
 	//updateSpec.IsVmMobilityDriversInstalled = getResp.IsVmMobilityDriversInstalled
 
-	if d.HasChange("capablities") {
-		capabilities := d.Get("capablities")
+	if capabilitiesKey := ngtCapabilitiesConfigKey(d); d.HasChange(capabilitiesKey) {
+		capabilities := d.Get(capabilitiesKey)
 		capabilitiesList := make([]vmmConfig.NgtCapability, 0)
 		const two, three = 2, 3
 		capabilityMap := map[string]interface{}{
@@ -493,4 +470,45 @@ func ResourceNutanixNGTInstallationV4Delete(ctx context.Context, d *schema.Resou
 		break
 	}
 	return nil
+}
+
+// suppressNgtCapabilitiesOrderDiff ignores ordering differences in the capabilities list attr.
+func suppressNgtCapabilitiesOrderDiff(attr string) schema.SchemaDiffSuppressFunc {
+	return func(k, old, new string, d *schema.ResourceData) bool {
+		log.Printf("[DEBUG] DiffSuppressFunc for %s", attr)
+
+		if d.HasChange(attr) {
+			oldCap, newCap := d.GetChange(attr)
+			log.Printf("[DEBUG] oldCap : %v", oldCap)
+			log.Printf("[DEBUG] newCap : %v", newCap)
+
+			oldList := oldCap.([]interface{})
+			newList := newCap.([]interface{})
+
+			if len(oldList) != len(newList) {
+				log.Printf("[DEBUG] capabilities are different")
+				return false
+			}
+
+			sort.SliceStable(oldList, func(i, j int) bool {
+				return oldList[i].(string) < oldList[j].(string)
+			})
+			sort.SliceStable(newList, func(i, j int) bool {
+				return newList[i].(string) < newList[j].(string)
+			})
+
+			aJSON, _ := json.Marshal(oldList)
+			log.Printf("[DEBUG] oldList : %s", aJSON)
+			aJSON, _ = json.Marshal(newList)
+			log.Printf("[DEBUG] newList : %s", aJSON)
+
+			if reflect.DeepEqual(oldList, newList) {
+				log.Printf("[DEBUG] capabilities are same")
+				return true
+			}
+			log.Printf("[DEBUG] capabilities are different")
+			return false
+		}
+		return false
+	}
 }

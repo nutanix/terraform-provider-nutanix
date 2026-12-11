@@ -120,7 +120,7 @@ resource "nutanix_ngt_installation_v2" "install-ngt" {
   reboot_preference {
     schedule_type = "SKIP"
   }
-  capablities = ["VSS_SNAPSHOT", "SELF_SERVICE_RESTORE"]
+  capabilities = ["VSS_SNAPSHOT", "SELF_SERVICE_RESTORE"]
 }
 
 

@@ -276,7 +276,7 @@ func TestAccTenantAdminVMWorkflow(t *testing.T) {
 					resource.TestCheckResourceAttrPair(taNGTConfigDS, "ext_id", taNGTResource, "ext_id"),
 					resource.TestCheckResourceAttr(taNGTConfigDS, "is_installed", "true"),
 					resource.TestCheckResourceAttr(taNGTConfigDS, "is_enabled", "true"),
-					resource.TestCheckResourceAttrPair(taNGTConfigDS, "capablities.#", taNGTResource, "capablities.#"),
+					resource.TestCheckResourceAttrPair(taNGTConfigDS, "capabilities.#", taNGTResource, "capabilities.#"),
 				),
 			},
 			{
@@ -547,10 +547,10 @@ func taWorkflowNGT() string {
 # insert the NGT ISO
 resource "nutanix_ngt_insert_iso_v2" "insert-iso" {
   ext_id         = nutanix_virtual_machine_v2.vm.id
-  capablities    = ["SELF_SERVICE_RESTORE","VSS_SNAPSHOT"]
+  capabilities   = ["SELF_SERVICE_RESTORE","VSS_SNAPSHOT"]
   is_config_only = false
 	lifecycle {
-    ignore_changes = [capablities]
+    ignore_changes = [capabilities]
   }
 }
 
@@ -563,10 +563,10 @@ resource "nutanix_ngt_installation_v2" "ngt" {
   reboot_preference {
     schedule_type = "IMMEDIATE"
   }
-  capablities = ["SELF_SERVICE_RESTORE", "VSS_SNAPSHOT"]
+  capabilities = ["SELF_SERVICE_RESTORE", "VSS_SNAPSHOT"]
 	depends_on = [nutanix_ngt_insert_iso_v2.insert-iso]
 	lifecycle {
-    ignore_changes = [capablities]
+    ignore_changes = [capabilities]
   }
 }
 

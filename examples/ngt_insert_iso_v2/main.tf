@@ -111,7 +111,7 @@ resource "nutanix_virtual_machine_v2" "ngt-vm" {
 # insert the NGT ISO
 resource "nutanix_ngt_insert_iso_v2" "insert-iso" {
   ext_id         = nutanix_virtual_machine_v2.ngt-vm.id
-  capablities    = ["VSS_SNAPSHOT"]
+  capabilities   = ["VSS_SNAPSHOT"]
   is_config_only = true
 }
 
@@ -122,7 +122,7 @@ resource "nutanix_ngt_insert_iso_v2" "insert-iso" {
 # 3. NGT installation automatically ejects the NGT ISO after installation.
 # resource "nutanix_ngt_insert_iso_v2" "insert-iso" {
 #   ext_id         = nutanix_virtual_machine_v2.ngt-vm.id
-#   capablities    = ["VSS_SNAPSHOT"]
+#   capabilities   = ["VSS_SNAPSHOT"]
 #   is_config_only = true
 #   action         = "eject"
 # }
