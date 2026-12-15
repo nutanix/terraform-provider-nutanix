@@ -163,7 +163,7 @@ func TestDoWithSensitiveBodyKeepsCallbackBodySanitized(t *testing.T) {
 	defer server.Close()
 
 	mux.HandleFunc("/api/nutanix/v3/foo", func(w http.ResponseWriter, r *http.Request) {
-		body, err := ioutil.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			t.Fatalf("unexpected body read error: %v", err)
 		}
@@ -189,7 +189,7 @@ func TestDoWithSensitiveBodyKeepsCallbackBodySanitized(t *testing.T) {
 			t.Fatalf("unexpected callback body error: %v", err)
 		}
 		defer body.Close()
-		bodyBytes, err := ioutil.ReadAll(body)
+		bodyBytes, err := io.ReadAll(body)
 		if err != nil {
 			t.Fatalf("unexpected callback body read error: %v", err)
 		}
