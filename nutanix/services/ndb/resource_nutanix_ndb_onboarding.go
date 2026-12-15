@@ -627,13 +627,15 @@ func uploadClusterCredentialsCompat(ctx context.Context, svc era.Service, cluste
 	}
 
 	var lastErr error
-	// Different NDB versions/builds accept different skip/query semantics for /clusters/{id}/json.
+	// Keep skip_profile set. A false value starts software-profile setup immediately,
+	// before storage exists. Profile creation belongs to the later setup step.
+	// skip_upload and updateJson still vary for older NDB payload contracts.
 	for _, flags := range []struct {
 		skipUpload  bool
 		skipProfile bool
 		updateJSON  bool
 	}{
-		{false, false, false},
+		{false, true, false},
 		{false, true, true},
 		{true, true, true},
 	} {
@@ -853,7 +855,7 @@ func applyNetworkStep(ctx context.Context, svc era.Service, clusterID string, ne
 			"port":       "9440",
 			"ip_address": clusterIP,
 			"clusterIp":  clusterIP,
-		}, true, false, false)
+		}, true, true, false)
 		return err
 	}
 	ipAddress := clusterIP
@@ -876,7 +878,7 @@ func applyNetworkStep(ctx context.Context, svc era.Service, clusterID string, ne
 	if net.SubnetMask != "" {
 		body["subnetMask"] = net.SubnetMask
 	}
-	if _, err = svc.UploadClusterWizardJSON(ctx, clusterID, body, true, false, false); err != nil {
+	if _, err = svc.UploadClusterWizardJSON(ctx, clusterID, body, true, true, false); err != nil {
 		return err
 	}
 	return ensureNetworkInventory(ctx, svc, clusterID, net)
@@ -949,9 +951,12 @@ func applySetupStep(ctx context.Context, svc era.Service, clusterID string, setu
 	if operationID := findSetupOperationID(ctx, svc, clusterID); operationID != "" {
 		return operationID, waitForOperationCompletion(ctx, svc, operationID, time.Duration(timeoutMinutes)*time.Minute)
 	}
+	// skip_profile=false is intentional here. Earlier uploads keep it true so they
+	// only save JSON. This is the single call that starts software-profile setup,
+	// and it runs only after storage is saved and only when setup.trigger is true.
 	_, err := svc.UploadClusterWizardJSON(ctx, clusterID, map[string]interface{}{
 		"action": "setup",
-	}, true, true, true)
+	}, true, false, true)
 	if err != nil {
 		return "", err
 	}

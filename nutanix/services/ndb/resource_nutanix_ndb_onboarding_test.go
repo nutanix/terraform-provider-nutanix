@@ -370,6 +370,7 @@ func TestApplyStorageStepFallsBackToWizardUpload(t *testing.T) {
 	if got := svc.lastUploadBody["storageContainer"]; got != "container-a" {
 		t.Fatalf("expected storage container fallback payload, got %#v", svc.lastUploadBody)
 	}
+	assertProfilesSkipped(t, svc.uploadSkipProfile)
 }
 
 func TestApplyNetworkStepBuildsSelectedNetworkPayload(t *testing.T) {
@@ -392,6 +393,7 @@ func TestApplyNetworkStepBuildsSelectedNetworkPayload(t *testing.T) {
 	if svc.uploadCalls != 1 {
 		t.Fatalf("expected one upload call, got %d", svc.uploadCalls)
 	}
+	assertProfilesSkipped(t, svc.uploadSkipProfile)
 	if svc.createNetworkCalls != 1 {
 		t.Fatalf("expected one network create call, got %d", svc.createNetworkCalls)
 	}
@@ -435,6 +437,33 @@ func TestApplyNetworkStepCreatesDHCPNetworkWithProperties(t *testing.T) {
 	}
 }
 
+func TestUploadClusterCredentialsDoesNotStartProfiles(t *testing.T) {
+	svc := &fakeOnboardingService{}
+	err := uploadClusterCredentialsCompat(context.Background(), svc, "cluster-1", "10.1.1.10", "admin", "secret")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if svc.uploadCalls != 1 {
+		t.Fatalf("expected one credential upload, got %d", svc.uploadCalls)
+	}
+	assertProfilesSkipped(t, svc.uploadSkipProfile)
+}
+
+func TestApplyNetworkStepSkipDoesNotStartProfiles(t *testing.T) {
+	svc := &fakeOnboardingService{
+		cluster: &era.ListClusterResponse{
+			Ipaddresses: []*string{stringPtrForOnboardingTest("10.1.1.10")},
+		},
+	}
+	if err := applyNetworkStep(context.Background(), svc, "cluster-1", onboardingResolvedNetwork{Skip: true}); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if svc.uploadCalls != 1 {
+		t.Fatalf("expected one network upload, got %d", svc.uploadCalls)
+	}
+	assertProfilesSkipped(t, svc.uploadSkipProfile)
+}
+
 func TestApplySetupStepSkipsWhenTriggerFalse(t *testing.T) {
 	svc := &fakeOnboardingService{}
 	setupRaw := []interface{}{
@@ -475,6 +504,7 @@ type fakeOnboardingService struct {
 	createClusterRawCalls int
 	replaceCalls          int
 	uploadCalls           int
+	uploadSkipProfile     []bool
 	createNetworkCalls    int
 	lastUploadBody        map[string]interface{}
 	lastNetworkBody       *era.NetworkIntentInput
@@ -551,8 +581,9 @@ func (f *fakeOnboardingService) ReplaceClusterWizard(_ context.Context, _ string
 	return "", nil
 }
 
-func (f *fakeOnboardingService) UploadClusterWizardJSON(_ context.Context, _ string, body map[string]interface{}, _, _, _ bool) (string, error) {
+func (f *fakeOnboardingService) UploadClusterWizardJSON(_ context.Context, _ string, body map[string]interface{}, _ bool, skipProfile bool, _ bool) (string, error) {
 	f.uploadCalls++
+	f.uploadSkipProfile = append(f.uploadSkipProfile, skipProfile)
 	f.lastUploadBody = body
 	if f.uploadErr != nil {
 		return "", f.uploadErr
@@ -573,6 +604,18 @@ func prismCentralInfoForTest() []interface{} {
 			"username":   "admin",
 			"password":   "secret",
 		},
+	}
+}
+
+func assertProfilesSkipped(t *testing.T, flags []bool) {
+	t.Helper()
+	if len(flags) == 0 {
+		t.Fatal("expected at least one upload")
+	}
+	for _, skipProfile := range flags {
+		if !skipProfile {
+			t.Fatalf("upload started software profiles, skip_profile flags: %v", flags)
+		}
 	}
 }
 
