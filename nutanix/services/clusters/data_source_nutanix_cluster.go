@@ -741,7 +741,7 @@ func dataSourceNutanixClusterRead(ctx context.Context, d *schema.ResourceData, m
 		}
 	}
 
-	if err := d.Set("ntp_server_ip_list", utils.StringValueSlice(network.NameServerIPList)); err != nil {
+	if err := d.Set("ntp_server_ip_list", utils.StringValueSlice(network.NTPServerIPList)); err != nil {
 		return diag.FromErr(err)
 	}
 
