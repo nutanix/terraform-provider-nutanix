@@ -309,17 +309,17 @@ func flattenUserGroupConfiguration(pr *import1.UserGroupConfiguration) []map[str
 		groups := make([]map[string]interface{}, 0)
 		grp := make(map[string]interface{})
 
-		if pr.GroupMemberAttribute != nil {
-			grp["group_object_class"] = pr.GroupMemberAttribute
-		}
-		if pr.GroupMemberAttributeValue != nil {
-			grp["group_search_base"] = pr.GroupMemberAttributeValue
-		}
 		if pr.GroupObjectClass != nil {
-			grp["group_member_attribute"] = pr.GroupObjectClass
+			grp["group_object_class"] = pr.GroupObjectClass
 		}
 		if pr.GroupSearchBase != nil {
-			grp["group_member_attribute_value"] = pr.GroupSearchBase
+			grp["group_search_base"] = pr.GroupSearchBase
+		}
+		if pr.GroupMemberAttribute != nil {
+			grp["group_member_attribute"] = pr.GroupMemberAttribute
+		}
+		if pr.GroupMemberAttributeValue != nil {
+			grp["group_member_attribute_value"] = pr.GroupMemberAttributeValue
 		}
 
 		groups = append(groups, grp)
