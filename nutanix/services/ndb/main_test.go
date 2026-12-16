@@ -57,6 +57,14 @@ type TestConfig struct {
 			StorageContainer string `json:"strorage_container"`
 		} `json:"register_cluster_info"`
 		TestStaticNetwork string `json:"test_static_network"`
+		// registered SQL Server database server VM and cluster used for the SQL Server software profile test
+		SQLServerSoftwareProfile struct {
+			SourceDBServerID string `json:"source_dbserver_id"`
+			ClusterID        string `json:"cluster_id"`
+			// names of the same database server and cluster, used to test name to id resolution
+			SourceDBServerName string `json:"source_dbserver_name"`
+			ClusterName        string `json:"cluster_name"`
+		} `json:"sqlserver_software_profile"`
 	} `json:"ndb"`
 }
 

@@ -316,7 +316,7 @@ func dataSourceNutanixEraProfilesRead(ctx context.Context, d *schema.ResourceDat
 		return diag.FromErr(err)
 	}
 
-	if e := d.Set("profiles", flattenProfilesResponse(resp)); err != nil {
+	if e := d.Set("profiles", flattenProfilesResponse(resp)); e != nil {
 		return diag.FromErr(e)
 	}
 

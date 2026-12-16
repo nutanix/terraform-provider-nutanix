@@ -4,12 +4,15 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"strconv"
+	"strings"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/resource"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/validation"
 	conns "github.com/terraform-providers/terraform-provider-nutanix/nutanix"
+	"github.com/terraform-providers/terraform-provider-nutanix/nutanix/common"
 	era "github.com/terraform-providers/terraform-provider-nutanix/nutanix/sdks/v3/era"
 	"github.com/terraform-providers/terraform-provider-nutanix/utils"
 )
@@ -72,42 +75,25 @@ func ResourceNutanixNDBProfile() *schema.Resource {
 				ConflictsWith: []string{"compute_profile", "network_profile", "database_parameter_profile"},
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
+						// topology is not applicable for sqlserver_database and is ignored for it
 						"topology": {
 							Type:         schema.TypeString,
-							Required:     true,
+							Optional:     true,
 							ValidateFunc: validation.StringInSlice([]string{"cluster", "single"}, false),
 						},
-						"postgres_database": {
-							Type:     schema.TypeList,
-							Optional: true,
-							Elem: &schema.Resource{
-								Schema: map[string]*schema.Schema{
-									"source_dbserver_id": {
-										Type:     schema.TypeString,
-										Optional: true,
-									},
-									"base_profile_version_name": {
-										Type:     schema.TypeString,
-										Optional: true,
-									},
-									"base_profile_version_description": {
-										Type:     schema.TypeString,
-										Optional: true,
-									},
-									"os_notes": {
-										Type:     schema.TypeString,
-										Optional: true,
-									},
-									"db_software_notes": {
-										Type:     schema.TypeString,
-										Optional: true,
-									},
-								},
-							},
-						},
+						"postgres_database":  softwareProfileEngineSchema("postgres_database"),
+						"sqlserver_database": softwareProfileEngineSchema("sqlserver_database"),
 						"available_cluster_ids": {
 							Type:     schema.TypeList,
 							Optional: true,
+							Elem: &schema.Schema{
+								Type: schema.TypeString,
+							},
+						},
+						"available_cluster_names": {
+							Type:          schema.TypeList,
+							Optional:      true,
+							ConflictsWith: []string{"software_profile.0.available_cluster_ids"},
 							Elem: &schema.Schema{
 								Type: schema.TypeString,
 							},
@@ -118,6 +104,7 @@ func ResourceNutanixNDBProfile() *schema.Resource {
 			"network_profile": {
 				Type:          schema.TypeList,
 				Optional:      true,
+				MaxItems:      1,
 				ConflictsWith: []string{"compute_profile", "software_profile", "database_parameter_profile"},
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
@@ -126,87 +113,24 @@ func ResourceNutanixNDBProfile() *schema.Resource {
 							Required:     true,
 							ValidateFunc: validation.StringInSlice([]string{"cluster", "single"}, false),
 						},
-						"postgres_database": {
-							Type:     schema.TypeList,
-							Optional: true,
-							Elem: &schema.Resource{
-								Schema: map[string]*schema.Schema{
-									"single_instance": {
-										Type:     schema.TypeList,
-										Optional: true,
-										Elem: &schema.Resource{
-											Schema: map[string]*schema.Schema{
-												"vlan_name": {
-													Type:     schema.TypeString,
-													Optional: true,
-												},
-												"enable_ip_address_selection": {
-													Type:     schema.TypeString,
-													Optional: true,
-												},
-											},
-										},
-									},
-									"ha_instance": {
-										Type:     schema.TypeList,
-										Optional: true,
-										Elem: &schema.Resource{
-											Schema: map[string]*schema.Schema{
-												"vlan_name": {
-													Type:     schema.TypeList,
-													Optional: true,
-													Elem: &schema.Schema{
-														Type: schema.TypeString,
-													},
-												},
-												"cluster_name": {
-													Type:     schema.TypeList,
-													Optional: true,
-													Elem: &schema.Schema{
-														Type: schema.TypeString,
-													},
-												},
-												"cluster_id": {
-													Type:     schema.TypeList,
-													Optional: true,
-													Elem: &schema.Schema{
-														Type: schema.TypeString,
-													},
-												},
-												"num_of_clusters": {
-													Type:     schema.TypeString,
-													Optional: true,
-												},
-											},
-										},
-									},
-								},
-							},
-						},
-						"version_cluster_association": {
-							Type:     schema.TypeList,
-							Optional: true,
-							Elem: &schema.Resource{
-								Schema: map[string]*schema.Schema{
-									"nx_cluster_id": {
-										Type:     schema.TypeString,
-										Required: true,
-									},
-								},
-							},
-						},
+						"postgres_database":           networkEngineSchema(),
+						"sqlserver_database":          networkEngineSchema(),
+						"version_cluster_association": networkClusterAssociationSchema(),
 					},
 				},
 			},
 			"database_parameter_profile": {
 				Type:          schema.TypeList,
 				Optional:      true,
+				MaxItems:      1,
 				ConflictsWith: []string{"compute_profile", "software_profile", "network_profile"},
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						"postgres_database": {
-							Type:     schema.TypeList,
-							Optional: true,
+							Type:         schema.TypeList,
+							Optional:     true,
+							MaxItems:     1,
+							ExactlyOneOf: []string{"database_parameter_profile.0.postgres_database", "database_parameter_profile.0.sqlserver_database"},
 							Elem: &schema.Resource{
 								Schema: map[string]*schema.Schema{
 									"max_connections": {
@@ -327,6 +251,7 @@ func ResourceNutanixNDBProfile() *schema.Resource {
 								},
 							},
 						},
+						"sqlserver_database": sqlServerDatabaseParameterSchema(),
 					},
 				},
 			},
@@ -581,8 +506,12 @@ func resourceNutanixNDBProfileCreate(ctx context.Context, d *schema.ResourceData
 		for _, v := range nps {
 			val := v.(map[string]interface{})
 
-			if tp, ok := val["topology"]; ok {
-				req.Topology = utils.StringPtr(tp.(string))
+			if _, ok := val["topology"]; ok {
+				topology, err := networkProfileTopology(val)
+				if err != nil {
+					return diag.FromErr(err)
+				}
+				req.Topology = utils.StringPtr(topology)
 
 				// other details
 				req.Type = utils.StringPtr("Network")
@@ -590,23 +519,8 @@ func resourceNutanixNDBProfileCreate(ctx context.Context, d *schema.ResourceData
 				req.DBVersion = utils.StringPtr("ALL")
 			}
 
-			if ps, ok := val["postgres_database"]; ok {
-				req.Properties = expandNetworkProfileProperties(ctx, meta, ps.([]interface{}))
-			}
-
-			if cls, ok := val["version_cluster_association"]; ok {
-				clster := cls.([]interface{})
-				out := make([]*era.VersionClusterAssociation, len(clster))
-				for _, v := range clster {
-					val := v.(map[string]interface{})
-
-					if p1, ok1 := val["nx_cluster_id"]; ok1 {
-						out = append(out, &era.VersionClusterAssociation{
-							NxClusterID: utils.StringPtr(p1.(string)),
-						})
-					}
-				}
-				req.VersionClusterAssociation = out
+			if err := expandNetworkProfileBlock(ctx, conn.Service, val, req); err != nil {
+				return diag.FromErr(err)
 			}
 		}
 	}
@@ -616,6 +530,10 @@ func resourceNutanixNDBProfileCreate(ctx context.Context, d *schema.ResourceData
 
 		// setting some defaults values which are generated at runtime
 		req.Topology = utils.StringPtr("ALL")
+		// sqlserver_database parameter profiles are either instance or database level
+		if tp := sqlServerDatabaseParameterTopology(db.([]interface{})); tp != "" {
+			req.Topology = utils.StringPtr(tp)
+		}
 		req.Type = utils.StringPtr("Database_Parameter")
 		req.SystemProfile = false
 		req.DBVersion = utils.StringPtr("ALL")
@@ -626,29 +544,25 @@ func resourceNutanixNDBProfileCreate(ctx context.Context, d *schema.ResourceData
 		splist := sp.([]interface{})
 
 		for _, v := range splist {
-			val := v.(map[string]interface{})
+			// copy, the resolved ids and the password must not leak into the state
+			val := deepCopyValue(v).(map[string]interface{})
 
-			if tp, ok := val["topology"]; ok {
-				req.Topology = utils.StringPtr(tp.(string))
+			// other details
+			req.Type = utils.StringPtr("Software")
+			req.SystemProfile = false
+			req.DBVersion = utils.StringPtr("ALL")
 
-				// other details
-				req.Type = utils.StringPtr("Software")
-				req.SystemProfile = false
-				req.DBVersion = utils.StringPtr("ALL")
+			if err := resolveSoftwareProfileBlock(ctx, conn.Service, val); err != nil {
+				return diag.FromErr(err)
 			}
+			overlayPatchLocationPassword(d, val["sqlserver_database"], "software_profile.0.sqlserver_database.0.patch_location_password")
+			expandSoftwareProfileBlock(val, req)
 
-			if ps, ok := val["postgres_database"]; ok {
-				req.Properties = expandSoftwareProfileProp(ps.([]interface{}))
-			}
-
-			if ac, ok1 := d.GetOk("available_cluster_ids"); ok1 {
-				st := ac.([]interface{})
-				sublist := make([]*string, len(st))
-
-				for a := range st {
-					sublist[a] = utils.StringPtr(st[a].(string))
+			// topology is only applicable for postgres_database; it is ignored (left nil) for sqlserver_database
+			if pg, ok := val["postgres_database"].([]interface{}); ok && len(pg) > 0 {
+				if tp, ok := val["topology"].(string); ok && tp != "" {
+					req.Topology = utils.StringPtr(tp)
 				}
-				req.AvailableClusterIds = sublist
 			}
 		}
 	}
@@ -842,31 +756,41 @@ func resourceNutanixNDBProfileUpdate(ctx context.Context, d *schema.ResourceData
 	if d.HasChange("network_profile") {
 		nps := d.Get("network_profile").([]interface{})
 
+		oldNP, _ := d.GetChange("network_profile")
+		for _, o := range oldNP.([]interface{}) {
+			oldVal, _ := o.(map[string]interface{})
+			for _, n := range nps {
+				newVal, _ := n.(map[string]interface{})
+				if ss, _ := newVal["sqlserver_database"].([]interface{}); len(ss) > 0 {
+					oldTp, _ := oldVal["topology"].(string)
+					newTp, _ := newVal["topology"].(string)
+					if oldTp != "" && oldTp != newTp {
+						return diag.Errorf("changing the sqlserver_database network profile topology from %q to %q is not supported, recreate the profile instead", oldTp, newTp)
+					}
+				}
+			}
+		}
+
 		for _, v := range nps {
 			val := v.(map[string]interface{})
 
-			if ps, ok := val["postgres_database"]; ok {
-				req.Properties = expandNetworkProfileProperties(ctx, meta, ps.([]interface{}))
+			if _, err := networkProfileTopology(val); err != nil {
+				return diag.FromErr(err)
 			}
 
-			if cls, ok := val["version_cluster_association"]; ok {
-				clster := cls.([]interface{})
-				out := make([]*era.VersionClusterAssociation, len(clster))
-				for _, v := range clster {
-					val := v.(map[string]interface{})
-
-					if p1, ok1 := val["nx_cluster_id"]; ok1 {
-						out = append(out, &era.VersionClusterAssociation{
-							NxClusterID: utils.StringPtr(p1.(string)),
-						})
-					}
-				}
-				req.VersionClusterAssociation = out
+			if err := expandNetworkProfileBlock(ctx, conn.Service, val, req); err != nil {
+				return diag.FromErr(err)
 			}
 		}
 	}
 
 	if d.HasChange("database_parameter_profile") {
+		oldDB, newDB := d.GetChange("database_parameter_profile")
+		oldTp := sqlServerDatabaseParameterTopology(oldDB.([]interface{}))
+		newTp := sqlServerDatabaseParameterTopology(newDB.([]interface{}))
+		if oldTp != "" && newTp != "" && oldTp != newTp {
+			return diag.Errorf("changing the sqlserver_database parameter profile topology from %q to %q is not supported, recreate the profile instead", oldTp, newTp)
+		}
 		req.Properties = buildDatabaseProfileProperties(d.Get("database_parameter_profile").([]interface{}))
 	}
 
@@ -874,21 +798,14 @@ func resourceNutanixNDBProfileUpdate(ctx context.Context, d *schema.ResourceData
 		splist := d.Get("software_profile").([]interface{})
 
 		for _, v := range splist {
-			val := v.(map[string]interface{})
+			// copy, the resolved ids and the password must not leak into the state
+			val := deepCopyValue(v).(map[string]interface{})
 
-			if ps, ok := val["postgres_database"]; ok {
-				req.Properties = expandSoftwareProfileProp(ps.([]interface{}))
+			if err := resolveSoftwareProfileBlock(ctx, conn.Service, val); err != nil {
+				return diag.FromErr(err)
 			}
-
-			if ac, ok1 := d.GetOk("available_cluster_ids"); ok1 {
-				st := ac.([]interface{})
-				sublist := make([]*string, len(st))
-
-				for a := range st {
-					sublist[a] = utils.StringPtr(st[a].(string))
-				}
-				req.AvailableClusterIds = sublist
-			}
+			overlayPatchLocationPassword(d, val["sqlserver_database"], "software_profile.0.sqlserver_database.0.patch_location_password")
+			expandSoftwareProfileBlock(val, req)
 		}
 	}
 
@@ -957,22 +874,27 @@ func buildComputeProfileRequest(p interface{}) []*era.ProfileProperties {
 	return nil
 }
 
-func expandNetworkProfileProperties(ctx context.Context, meta interface{}, ps []interface{}) []*era.ProfileProperties {
+func expandNetworkProfileProperties(ctx context.Context, svc era.Service, ps []interface{}) ([]*era.ProfileProperties, error) {
 	prop := []*era.ProfileProperties{}
-	if len(ps) > 0 {
-		for _, v := range ps {
-			inst := v.(map[string]interface{})
+	for _, v := range ps {
+		inst, ok := v.(map[string]interface{})
+		if !ok {
+			continue
+		}
 
-			if sIns, ok := inst["single_instance"]; ok && len(sIns.([]interface{})) > 0 {
-				prop = expandNetworkSingleInstance(sIns.([]interface{}))
-			}
+		if sIns, ok := inst["single_instance"]; ok && len(sIns.([]interface{})) > 0 {
+			prop = expandNetworkSingleInstance(sIns.([]interface{}))
+		}
 
-			if hIns, ok := inst["ha_instance"]; ok && len(hIns.([]interface{})) > 0 {
-				prop = expandNetworkHAInstance(ctx, meta, hIns.([]interface{}))
+		if hIns, ok := inst["ha_instance"]; ok && len(hIns.([]interface{})) > 0 {
+			var err error
+			prop, err = expandNetworkHAInstance(ctx, svc, hIns.([]interface{}))
+			if err != nil {
+				return nil, err
 			}
 		}
 	}
-	return prop
+	return prop, nil
 }
 
 func buildDatabaseProfileProperties(ps []interface{}) []*era.ProfileProperties {
@@ -983,18 +905,160 @@ func buildDatabaseProfileProperties(ps []interface{}) []*era.ProfileProperties {
 			if psdb, ok := val["postgres_database"]; ok {
 				brr := psdb.([]interface{})
 
-				postgresProp := brr[0].(map[string]interface{})
-				for key, value := range postgresProp {
-					prop = append(prop, &era.ProfileProperties{
-						Name:   utils.StringPtr(key),
-						Value:  utils.StringPtr(value.(string)),
-						Secure: false,
-					})
+				if len(brr) > 0 {
+					postgresProp := brr[0].(map[string]interface{})
+					for key, value := range postgresProp {
+						prop = append(prop, &era.ProfileProperties{
+							Name:   utils.StringPtr(key),
+							Value:  utils.StringPtr(value.(string)),
+							Secure: false,
+						})
+					}
 				}
+			}
+
+			if ss, ok := val["sqlserver_database"].([]interface{}); ok && len(ss) > 0 {
+				prop = append(prop, expandSQLServerDatabaseParameterProps(ss)...)
 			}
 		}
 	}
 	return prop
+}
+
+// softwareProfileEngineSchema returns the schema shared by the engine specific blocks of a software profile.
+// engine is the name of the block (postgres_database or sqlserver_database).
+func softwareProfileEngineSchema(engine string) *schema.Schema {
+	fields := map[string]*schema.Schema{
+		"source_dbserver_id": {
+			Type:     schema.TypeString,
+			Optional: true,
+		},
+		"source_dbserver_name": {
+			Type:          schema.TypeString,
+			Optional:      true,
+			ConflictsWith: []string{"software_profile.0." + engine + ".0.source_dbserver_id"},
+		},
+		"base_profile_version_name": {
+			Type:     schema.TypeString,
+			Optional: true,
+		},
+		"base_profile_version_description": {
+			Type:     schema.TypeString,
+			Optional: true,
+		},
+		"os_notes": {
+			Type:     schema.TypeString,
+			Optional: true,
+		},
+		"db_software_notes": {
+			Type:     schema.TypeString,
+			Optional: true,
+		},
+	}
+
+	// installer files and patch location are only applicable for SQL Server
+	if engine == "sqlserver_database" {
+		for k, v := range sqlServerInstallerSchema("software_profile.0.sqlserver_database.0.") {
+			fields[k] = v
+		}
+	}
+
+	return &schema.Schema{
+		Type:         schema.TypeList,
+		Optional:     true,
+		MaxItems:     1,
+		ExactlyOneOf: []string{"software_profile.0.postgres_database", "software_profile.0.sqlserver_database"},
+		Elem:         &schema.Resource{Schema: fields},
+	}
+}
+
+// sqlServerInstallerSchema returns the optional arguments used to create a SQL Server software profile
+// from installer files. prefix is the path of the engine block, used for RequiredWith,
+// for example "software_profile.0.sqlserver_database.0.".
+func sqlServerInstallerSchema(prefix string) map[string]*schema.Schema {
+	return map[string]*schema.Schema{
+		"installer_file_locations": {
+			Type:     schema.TypeList,
+			Optional: true,
+			Elem: &schema.Schema{
+				Type: schema.TypeString,
+			},
+		},
+		"patch_location_username": {
+			Type:         schema.TypeString,
+			Optional:     true,
+			RequiredWith: []string{prefix + "patch_location_password"},
+		},
+		"patch_location_password": {
+			Type:         schema.TypeString,
+			Optional:     true,
+			Sensitive:    true,
+			WriteOnly:    true,
+			RequiredWith: []string{prefix + "patch_location_username"},
+		},
+	}
+}
+
+// overlayPatchLocationPassword copies the WriteOnly patch_location_password from the raw config
+// into the engine block map, because WriteOnly values are always empty when read with d.Get.
+// block is the value of the engine block, path is the full path of the password in the config.
+func overlayPatchLocationPassword(d *schema.ResourceData, block interface{}, path string) {
+	list, ok := block.([]interface{})
+	if !ok || len(list) == 0 {
+		return
+	}
+	engine, ok := list[0].(map[string]interface{})
+	if !ok {
+		return
+	}
+	if password, ok := common.GetWriteOnlyString(d, path); ok {
+		engine["patch_location_password"] = password
+	}
+}
+
+// resolveSoftwareProfileBlock resolves the names given in the software_profile block
+// (source_dbserver_name, available_cluster_names) to IDs and stores them in the block map,
+// so that expandSoftwareProfileBlock only has to deal with IDs.
+func resolveSoftwareProfileBlock(ctx context.Context, svc era.Service, val map[string]interface{}) error {
+	for _, engine := range []string{"postgres_database", "sqlserver_database"} {
+		if err := resolveSoftwareEngineBlock(ctx, svc, val[engine]); err != nil {
+			return err
+		}
+	}
+
+	names := interfaceListToStrings(val["available_cluster_names"])
+	if len(names) == 0 {
+		return nil
+	}
+	ids, err := resolveClusterIDs(ctx, svc, interfaceListToStrings(val["available_cluster_ids"]), names)
+	if err != nil {
+		return err
+	}
+	out := make([]interface{}, len(ids))
+	for i, id := range ids {
+		out[i] = id
+	}
+	val["available_cluster_ids"] = out
+	return nil
+}
+
+// expandSoftwareProfileBlock fills the software profile specific fields of the request from the software_profile block.
+func expandSoftwareProfileBlock(val map[string]interface{}, req *era.ProfileRequest) {
+	if ps, ok := val["postgres_database"].([]interface{}); ok && len(ps) > 0 {
+		req.Properties = expandSoftwareProfileProp(ps)
+	}
+
+	if ps, ok := val["sqlserver_database"].([]interface{}); ok && len(ps) > 0 {
+		req.Properties = expandSoftwareProfileProp(ps)
+	}
+
+	if st, ok := val["available_cluster_ids"].([]interface{}); ok && len(st) > 0 {
+		sublist := make([]*string, len(st))
+		for a := range st {
+			sublist[a] = utils.StringPtr(st[a].(string))
+		}
+		req.AvailableClusterIds = sublist
+	}
 }
 
 func expandSoftwareProfileProp(ps []interface{}) []*era.ProfileProperties {
@@ -1009,6 +1073,30 @@ func expandSoftwareProfileProp(ps []interface{}) []*era.ProfileProperties {
 					Value:       utils.StringPtr(p1.(string)),
 					Secure:      false,
 					Description: utils.StringPtr("ID of the database server that should be used as a reference to create the software profile"),
+				})
+			}
+			if p1, ok1 := val["patch_location_username"].(string); ok1 && len(p1) > 0 {
+				prop = append(prop, &era.ProfileProperties{
+					Name:        utils.StringPtr("PATCH_LOCATION_USERNAME"),
+					Value:       utils.StringPtr(p1),
+					Secure:      false,
+					Description: utils.StringPtr("Credential to access the patch file location"),
+				})
+			}
+			if p1, ok1 := val["patch_location_password"].(string); ok1 && len(p1) > 0 {
+				prop = append(prop, &era.ProfileProperties{
+					Name:        utils.StringPtr("PATCH_LOCATION_PASSWORD"),
+					Value:       utils.StringPtr(p1),
+					Secure:      false,
+					Description: utils.StringPtr("Credential to access the patch file location"),
+				})
+			}
+			if locations := interfaceListToStrings(val["installer_file_locations"]); len(locations) > 0 {
+				prop = append(prop, &era.ProfileProperties{
+					Name:        utils.StringPtr("INSTALLER_FILE_LOCATIONS"),
+					Value:       utils.StringPtr(strings.Join(locations, ",")),
+					Secure:      false,
+					Description: utils.StringPtr("One or more installer files(comma separated) to create the base version of the software profile"),
 				})
 			}
 			if p1, ok1 := val["base_profile_version_name"]; ok1 && len(p1.(string)) > 0 {
@@ -1040,7 +1128,7 @@ func expandSoftwareProfileProp(ps []interface{}) []*era.ProfileProperties {
 					Name:        utils.StringPtr("DB_SOFTWARE_NOTES"),
 					Value:       utils.StringPtr(p1.(string)),
 					Secure:      false,
-					Description: utils.StringPtr("Description of the Postgres database software."),
+					Description: utils.StringPtr("Description of the database software."),
 				})
 			}
 		}
@@ -1064,10 +1152,11 @@ func expandNetworkSingleInstance(ps []interface{}) []*era.ProfileProperties {
 				})
 			}
 
-			if p1, ok1 := val["enable_ip_address_selection"]; ok1 {
+			// optional, not sent when it is not set
+			if p1, ok1 := val["enable_ip_address_selection"].(string); ok1 && p1 != "" {
 				prop = append(prop, &era.ProfileProperties{
 					Name:  utils.StringPtr("ENABLE_IP_ADDRESS_SELECTION"),
-					Value: utils.StringPtr(p1.(string)),
+					Value: utils.StringPtr(p1),
 				})
 			}
 		}
@@ -1076,70 +1165,78 @@ func expandNetworkSingleInstance(ps []interface{}) []*era.ProfileProperties {
 	return nil
 }
 
-func expandNetworkHAInstance(ctx context.Context, meta interface{}, ps []interface{}) []*era.ProfileProperties {
+func expandNetworkHAInstance(ctx context.Context, svc era.Service, ps []interface{}) ([]*era.ProfileProperties, error) {
 	prop := []*era.ProfileProperties{}
 	for _, v := range ps {
 		val := v.(map[string]interface{})
-		if numCls, ok := val["num_of_clusters"]; ok {
+		vlans, _ := val["vlan_name"].([]interface{})
+
+		// default to one cluster per vlan when num_of_clusters is not given
+		numCls, _ := val["num_of_clusters"].(string)
+		if numCls == "" && len(vlans) > 0 {
+			numCls = strconv.Itoa(len(vlans))
+		}
+		if numCls != "" {
 			prop = append(prop, &era.ProfileProperties{
 				Name:  utils.StringPtr("NUM_CLUSTERS"),
-				Value: utils.StringPtr(numCls.(string)),
+				Value: utils.StringPtr(numCls),
 			})
 		}
 
-		if p1, ok1 := val["enable_ip_address_selection"]; ok1 {
+		// optional, not sent when it is not set
+		if p1, ok1 := val["enable_ip_address_selection"].(string); ok1 && p1 != "" {
 			prop = append(prop, &era.ProfileProperties{
 				Name:  utils.StringPtr("ENABLE_IP_ADDRESS_SELECTION"),
-				Value: utils.StringPtr(p1.(string)),
+				Value: utils.StringPtr(p1),
 			})
 		}
 
-		if numVlan, ok := val["vlan_name"]; ok {
-			vlans := numVlan.([]interface{})
-			for k, vl := range vlans {
-				prop = append(prop, &era.ProfileProperties{
-					Name:  utils.StringPtr(fmt.Sprintf("VLAN_NAME_%d", k)),
-					Value: utils.StringPtr(vl.(string)),
-				})
+		for k, vl := range vlans {
+			prop = append(prop, &era.ProfileProperties{
+				Name:  utils.StringPtr(fmt.Sprintf("VLAN_NAME_%d", k)),
+				Value: utils.StringPtr(vl.(string)),
+			})
+		}
+
+		// cluster names: the id is looked up and sent as well
+		if clsName, ok := val["cluster_name"].([]interface{}); ok {
+			for k, vl := range clsName {
+				name := vl.(string)
+				ids, err := resolveClusterIDs(ctx, svc, nil, []string{name})
+				if err != nil {
+					return nil, err
+				}
+				prop = append(prop,
+					&era.ProfileProperties{
+						Name:  utils.StringPtr(fmt.Sprintf("CLUSTER_NAME_%d", k)),
+						Value: utils.StringPtr(name),
+					},
+					&era.ProfileProperties{
+						Name:  utils.StringPtr(fmt.Sprintf("CLUSTER_ID_%d", k)),
+						Value: utils.StringPtr(ids[0]),
+					})
 			}
 		}
 
-		if clsName, ok := val["cluster_name"]; ok && len(clsName.([]interface{})) > 0 {
-			vlans := clsName.([]interface{})
-			for k, vl := range vlans {
-				prop = append(prop, &era.ProfileProperties{
-					Name:  utils.StringPtr(fmt.Sprintf("CLUSTER_NAME_%d", k)),
-					Value: utils.StringPtr(vl.(string)),
-				})
-
-				// call the cluster API to fetch cluster id
-				conn := meta.(*conns.Client).Era
-				resp, _ := conn.Service.GetCluster(ctx, "", vl.(string))
-
-				prop = append(prop, &era.ProfileProperties{
-					Name:  utils.StringPtr(fmt.Sprintf("CLUSTER_ID_%d", k)),
-					Value: utils.StringPtr(*resp.ID),
-				})
-			}
-		}
-
-		if clsID, ok := val["cluster_id"]; ok && len(clsID.([]interface{})) > 0 {
-			vlans := clsID.([]interface{})
-			for k, vl := range vlans {
-				prop = append(prop, &era.ProfileProperties{
-					Name:  utils.StringPtr(fmt.Sprintf("CLUSTER_ID_%d", k)),
-					Value: utils.StringPtr(vl.(string)),
-				})
-
-				conn := meta.(*conns.Client).Era
-				resp, _ := conn.Service.GetCluster(ctx, vl.(string), "")
-
-				prop = append(prop, &era.ProfileProperties{
-					Name:  utils.StringPtr(fmt.Sprintf("CLUSTER_NAME_%d", k)),
-					Value: utils.StringPtr(*resp.Uniquename),
-				})
+		// cluster ids: the name is looked up and sent as well
+		if clsID, ok := val["cluster_id"].([]interface{}); ok {
+			for k, vl := range clsID {
+				id := vl.(string)
+				name, err := resolveClusterName(ctx, svc, id)
+				if err != nil {
+					return nil, err
+				}
+				prop = append(prop,
+					&era.ProfileProperties{
+						Name:  utils.StringPtr(fmt.Sprintf("CLUSTER_ID_%d", k)),
+						Value: utils.StringPtr(id),
+					},
+					&era.ProfileProperties{
+						Name:  utils.StringPtr(fmt.Sprintf("CLUSTER_NAME_%d", k)),
+						Value: utils.StringPtr(name),
+					})
 			}
 		}
 	}
-	return prop
+	return prop, nil
 }

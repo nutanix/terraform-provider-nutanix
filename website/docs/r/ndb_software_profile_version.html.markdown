@@ -25,6 +25,19 @@ Provides a resource to create software profile versions based on the input param
       available_cluster_ids =  ["{{ cluster_ids }}"]
       status = "published"
     }
+
+    // SQL Server software profile version
+    resource "nutanix_ndb_software_version_profile" "mssql" {
+      engine_type = "sqlserver_database"
+      profile_id= resource.nutanix_ndb_profile.sqlServerSoftwareProfile.id
+      name = "mssql-tf-v2"
+      description= "made  by tf"
+      sqlserver_database{
+        source_dbserver_id = "{{ DB_Server_ID }}"
+      }
+      available_cluster_ids =  ["{{ cluster_ids }}"]
+      status = "published"
+    }
 ```
 
 ## Argument Reference
@@ -35,13 +48,25 @@ Provides a resource to create software profile versions based on the input param
 * `engine_type`: engine type of profile
 * `status`: status of profile. Allowed Values are "deprecated", "published", "unpublished"
 * `postgres_database`: postgres database info
-* `available_cluster_ids`: available cluster ids
+* `sqlserver_database`: SQL Server database info.
+* `available_cluster_ids`: available cluster ids. Conflicts with `available_cluster_names`.
+* `available_cluster_names`: available cluster names. The provider looks up their ids. Conflicts with `available_cluster_ids`.
+Exactly one of `postgres_database` or `sqlserver_database` must be given.
 
-### postgres_database
+### postgres_database / sqlserver_database
 
-* `source_dbserver_id`: (Optional) source dbserver id
+Both blocks support the same arguments.
+
+* `source_dbserver_id`: (Optional) source dbserver id. Conflicts with `source_dbserver_name`.
+* `source_dbserver_name`: (Optional) source dbserver name. The provider looks up its id. Conflicts with `source_dbserver_id`.
 * `os_notes`: (Optional) os notes for software profile
 * `db_software_notes`: (Optional) db software notes
+
+The following arguments are supported only in the `sqlserver_database` block:
+
+* `installer_file_locations`: (Optional) List of installer files used to create the software profile version. Sent to NDB as one comma separated value, in the given order.
+* `patch_location_username`: (Optional) Username to access the location of the installer files. Required together with `patch_location_password`.
+* `patch_location_password`: (Optional, Sensitive, Write-only) Password to access the location of the installer files. Required together with `patch_location_username`. It is never stored in the Terraform state (Terraform 1.11 or later is required).
 
 ## Attributes Reference
 
