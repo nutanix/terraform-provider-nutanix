@@ -102,7 +102,7 @@ func dataSourceNutanixEraSLAsRead(ctx context.Context, d *schema.ResourceData, m
 		return diag.FromErr(err)
 	}
 
-	if e := d.Set("slas", flattenSLAsResponse(resp)); err != nil {
+	if e := d.Set("slas", flattenSLAsResponse(resp)); e != nil {
 		return diag.FromErr(e)
 	}
 

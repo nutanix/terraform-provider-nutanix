@@ -2,9 +2,11 @@ package ndb
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
+	"github.com/hashicorp/terraform-plugin-sdk/v2/terraform"
 	"github.com/stretchr/testify/require"
 	era "github.com/terraform-providers/terraform-provider-nutanix/nutanix/sdks/v3/era"
 	"github.com/terraform-providers/terraform-provider-nutanix/utils"
@@ -1083,6 +1085,123 @@ func TestUnitNDBFlattenExpandHelpers(t *testing.T) {
 			t.Parallel()
 			_ = expandSoftwareProfileProp([]interface{}{map[string]interface{}{"name": "n", "value": "v", "tag_name": "t", "server_name": "s1", "network_protocol": "TCP", "username": "u", "password": "p", "user_principal_name": "user@ex.com"}})
 		})
+	})
+
+	t.Run("expandSoftwareProfileProp values", func(t *testing.T) {
+		t.Parallel()
+		props := expandSoftwareProfileProp([]interface{}{map[string]interface{}{
+			"source_dbserver_id":               "dbserver-1",
+			"base_profile_version_name":        "MSSQL_tf (1.0)",
+			"base_profile_version_description": "",
+			"os_notes":                         "windows2025",
+			"db_software_notes":                "",
+		}})
+		// empty values are skipped
+		require.Len(t, props, 3)
+		require.Equal(t, "SOURCE_DBSERVER_ID", utils.StringValue(props[0].Name))
+		require.Equal(t, "dbserver-1", utils.StringValue(props[0].Value))
+		require.Equal(t, "BASE_PROFILE_VERSION_NAME", utils.StringValue(props[1].Name))
+		require.Equal(t, "OS_NOTES", utils.StringValue(props[2].Name))
+		require.Equal(t, "windows2025", utils.StringValue(props[2].Value))
+	})
+
+	t.Run("expandSoftwareProfileBlock", func(t *testing.T) {
+		t.Parallel()
+		engineBlock := []interface{}{map[string]interface{}{
+			"source_dbserver_id":        "dbserver-1",
+			"base_profile_version_name": "ver (1.0)",
+		}}
+		t.Run("postgres_database", func(t *testing.T) {
+			t.Parallel()
+			req := &era.ProfileRequest{}
+			expandSoftwareProfileBlock(map[string]interface{}{
+				"topology":              "single",
+				"postgres_database":     engineBlock,
+				"sqlserver_database":    []interface{}{},
+				"available_cluster_ids": []interface{}{"c1", "c2"},
+			}, req)
+			require.Len(t, req.Properties, 2)
+			require.Len(t, req.AvailableClusterIds, 2)
+			require.Equal(t, "c1", utils.StringValue(req.AvailableClusterIds[0]))
+			require.Equal(t, "c2", utils.StringValue(req.AvailableClusterIds[1]))
+			// topology is handled by the create function, not by this helper
+			require.Nil(t, req.Topology)
+		})
+		t.Run("sqlserver_database", func(t *testing.T) {
+			t.Parallel()
+			req := &era.ProfileRequest{}
+			expandSoftwareProfileBlock(map[string]interface{}{
+				"topology":              "cluster",
+				"postgres_database":     []interface{}{},
+				"sqlserver_database":    engineBlock,
+				"available_cluster_ids": []interface{}{"c1"},
+			}, req)
+			require.Len(t, req.Properties, 2)
+			require.Len(t, req.AvailableClusterIds, 1)
+			require.Nil(t, req.Topology)
+
+			body, err := json.Marshal(req)
+			require.NoError(t, err)
+			require.NotContains(t, string(body), "topology")
+			require.Contains(t, string(body), `"availableClusterIds":["c1"]`)
+		})
+		t.Run("no cluster ids", func(t *testing.T) {
+			t.Parallel()
+			req := &era.ProfileRequest{}
+			expandSoftwareProfileBlock(map[string]interface{}{"sqlserver_database": engineBlock}, req)
+			require.Nil(t, req.AvailableClusterIds)
+		})
+	})
+
+	t.Run("software profile schema validation", func(t *testing.T) {
+		t.Parallel()
+		engine := map[string]interface{}{"source_dbserver_id": "dbserver-1"}
+		validate := func(res *schema.Resource, cfg map[string]interface{}) bool {
+			diags := res.Validate(terraform.NewResourceConfigRaw(cfg))
+			return !diags.HasError()
+		}
+		profile := ResourceNutanixNDBProfile()
+		sw := func(blocks map[string]interface{}) map[string]interface{} {
+			return map[string]interface{}{
+				"name":             "p",
+				"engine_type":      "sqlserver_database",
+				"software_profile": []interface{}{blocks},
+			}
+		}
+
+		// sqlserver without topology is valid
+		require.True(t, validate(profile, sw(map[string]interface{}{
+			"sqlserver_database": []interface{}{engine},
+		})))
+		// postgres with topology is valid
+		require.True(t, validate(profile, sw(map[string]interface{}{
+			"topology":          "single",
+			"postgres_database": []interface{}{engine},
+		})))
+		// both engines is invalid
+		require.False(t, validate(profile, sw(map[string]interface{}{
+			"postgres_database":  []interface{}{engine},
+			"sqlserver_database": []interface{}{engine},
+		})))
+		// no engine is invalid
+		require.False(t, validate(profile, sw(map[string]interface{}{
+			"topology": "single",
+		})))
+
+		version := ResourceNutanixNDBSoftwareVersionProfile()
+		base := func(blocks map[string]interface{}) map[string]interface{} {
+			cfg := map[string]interface{}{"profile_id": "p", "name": "v", "engine_type": "sqlserver_database"}
+			for k, v := range blocks {
+				cfg[k] = v
+			}
+			return cfg
+		}
+		require.True(t, validate(version, base(map[string]interface{}{"sqlserver_database": []interface{}{engine}})))
+		require.False(t, validate(version, base(map[string]interface{}{
+			"postgres_database":  []interface{}{engine},
+			"sqlserver_database": []interface{}{engine},
+		})))
+		require.False(t, validate(version, base(nil)))
 	})
 
 	t.Run("expandNetworkSingleInstance", func(t *testing.T) {

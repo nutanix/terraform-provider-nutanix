@@ -47,29 +47,19 @@ func ResourceNutanixNDBSoftwareVersionProfile() *schema.Resource {
 				Optional:     true,
 				ValidateFunc: validation.StringInSlice([]string{"deprecated", "published", "unpublished"}, false),
 			},
-			"postgres_database": {
-				Type:     schema.TypeList,
-				Optional: true,
-				Elem: &schema.Resource{
-					Schema: map[string]*schema.Schema{
-						"source_dbserver_id": {
-							Type:     schema.TypeString,
-							Optional: true,
-						},
-						"os_notes": {
-							Type:     schema.TypeString,
-							Optional: true,
-						},
-						"db_software_notes": {
-							Type:     schema.TypeString,
-							Optional: true,
-						},
-					},
-				},
-			},
+			"postgres_database":  softwareProfileVersionEngineSchema("postgres_database"),
+			"sqlserver_database": softwareProfileVersionEngineSchema("sqlserver_database"),
 			"available_cluster_ids": {
 				Type:     schema.TypeList,
 				Optional: true,
+				Elem: &schema.Schema{
+					Type: schema.TypeString,
+				},
+			},
+			"available_cluster_names": {
+				Type:          schema.TypeList,
+				Optional:      true,
+				ConflictsWith: []string{"available_cluster_ids"},
 				Elem: &schema.Schema{
 					Type: schema.TypeString,
 				},
@@ -191,6 +181,45 @@ func ResourceNutanixNDBSoftwareVersionProfile() *schema.Resource {
 	}
 }
 
+// softwareProfileVersionEngineSchema returns the schema shared by the engine specific blocks of a software profile version.
+// engine is the name of the block (postgres_database or sqlserver_database).
+func softwareProfileVersionEngineSchema(engine string) *schema.Schema {
+	fields := map[string]*schema.Schema{
+		"source_dbserver_id": {
+			Type:     schema.TypeString,
+			Optional: true,
+		},
+		"source_dbserver_name": {
+			Type:          schema.TypeString,
+			Optional:      true,
+			ConflictsWith: []string{engine + ".0.source_dbserver_id"},
+		},
+		"os_notes": {
+			Type:     schema.TypeString,
+			Optional: true,
+		},
+		"db_software_notes": {
+			Type:     schema.TypeString,
+			Optional: true,
+		},
+	}
+
+	// installer files and patch location are only applicable for SQL Server
+	if engine == "sqlserver_database" {
+		for k, v := range sqlServerInstallerSchema("sqlserver_database.0.") {
+			fields[k] = v
+		}
+	}
+
+	return &schema.Schema{
+		Type:         schema.TypeList,
+		Optional:     true,
+		MaxItems:     1,
+		ExactlyOneOf: []string{"postgres_database", "sqlserver_database"},
+		Elem:         &schema.Resource{Schema: fields},
+	}
+}
+
 func resourceNutanixNDBSoftwareVersionProfileCreate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	conn := meta.(*conns.Client).Era
 
@@ -218,16 +247,34 @@ func resourceNutanixNDBSoftwareVersionProfileCreate(ctx context.Context, d *sche
 		req.EngineType = utils.StringPtr(engType.(string))
 	}
 
+	// copies, the resolved ids and the password must not leak into the state
 	if ps, ok := d.GetOk("postgres_database"); ok {
+		ps = deepCopyValue(ps)
+		if err := resolveSoftwareEngineBlock(ctx, conn.Service, ps); err != nil {
+			return diag.FromErr(err)
+		}
 		req.Properties = expandSoftwareProfileProp(ps.([]interface{}))
 	}
 
-	if ac, ok1 := d.GetOk("available_cluster_ids"); ok1 {
-		st := ac.([]interface{})
-		sublist := make([]*string, len(st))
+	if ps, ok := d.GetOk("sqlserver_database"); ok {
+		ps = deepCopyValue(ps)
+		if err := resolveSoftwareEngineBlock(ctx, conn.Service, ps); err != nil {
+			return diag.FromErr(err)
+		}
+		overlayPatchLocationPassword(d, ps, "sqlserver_database.0.patch_location_password")
+		req.Properties = expandSoftwareProfileProp(ps.([]interface{}))
+	}
 
-		for a := range st {
-			sublist[a] = utils.StringPtr(st[a].(string))
+	clusterIDs, err := resolveClusterIDs(ctx, conn.Service,
+		interfaceListToStrings(d.Get("available_cluster_ids")),
+		interfaceListToStrings(d.Get("available_cluster_names")))
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	if len(clusterIDs) > 0 {
+		sublist := make([]*string, len(clusterIDs))
+		for a := range clusterIDs {
+			sublist[a] = utils.StringPtr(clusterIDs[a])
 		}
 		req.AvailableClusterIds = sublist
 	}

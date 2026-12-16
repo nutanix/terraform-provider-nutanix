@@ -137,7 +137,7 @@ func dataSourceNutanixNDBMaintenanceWindowsRead(ctx context.Context, d *schema.R
 	if err != nil {
 		return diag.FromErr(err)
 	}
-	if e := d.Set("maintenance_windows", flattenMaintenanceWindowsResponse(resp)); err != nil {
+	if e := d.Set("maintenance_windows", flattenMaintenanceWindowsResponse(resp)); e != nil {
 		return diag.FromErr(e)
 	}
 

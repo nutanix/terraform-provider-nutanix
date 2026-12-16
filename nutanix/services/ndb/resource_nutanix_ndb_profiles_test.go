@@ -52,6 +52,69 @@ func TestAccEraProfile_BySoftware(t *testing.T) {
 	})
 }
 
+func TestAccEraProfile_BySoftwareSQLServer(t *testing.T) {
+	sqlProfile := testVars.NDB.SQLServerSoftwareProfile
+	if sqlProfile.SourceDBServerID == "" || sqlProfile.ClusterID == "" {
+		t.Skip("ndb.sqlserver_software_profile.source_dbserver_id and cluster_id are required in test_config.json")
+	}
+	name := "test-sqlserver-software-tf"
+	desc := "this is sqlserver software desc"
+	resource.Test(t, resource.TestCase{
+		PreCheck:  func() { acc.TestAccEraPreCheck(t) },
+		Providers: acc.TestAccProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccEraProfileConfigBySoftwareSQLServer(name, desc, sqlProfile.SourceDBServerID, sqlProfile.ClusterID),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceNameProfile, "name", name),
+					resource.TestCheckResourceAttr(resourceNameProfile, "description", desc),
+					resource.TestCheckResourceAttr(resourceNameProfile, "engine_type", "sqlserver_database"),
+					resource.TestCheckResourceAttr(resourceNameProfile, "versions.#", "1"),
+					resource.TestCheckResourceAttr(resourceNameProfile, "versions.0.engine_type", "sqlserver_database"),
+					resource.TestCheckResourceAttr(resourceNameProfile, "software_profile.0.sqlserver_database.0.source_dbserver_id", sqlProfile.SourceDBServerID),
+				),
+			},
+		},
+	})
+}
+
+func TestAccEraProfile_BySoftwareSQLServerNames(t *testing.T) {
+	sqlProfile := testVars.NDB.SQLServerSoftwareProfile
+	if sqlProfile.SourceDBServerName == "" || sqlProfile.ClusterName == "" {
+		t.Skip("ndb.sqlserver_software_profile.source_dbserver_name and cluster_name are required in test_config.json")
+	}
+	name := "test-sqlserver-software-names-tf"
+	desc := "this is sqlserver software desc created using names"
+	config := fmt.Sprintf(`
+		resource "nutanix_ndb_profile" "acctest-managed-profile" {
+			name = "%[1]s"
+			description = "%[2]s"
+			engine_type = "sqlserver_database"
+			software_profile {
+				sqlserver_database {
+					source_dbserver_name = "%[3]s"
+					base_profile_version_name = "%[1]s (1.0)"
+				}
+				available_cluster_names = ["%[4]s"]
+			}
+		}
+	`, name, desc, sqlProfile.SourceDBServerName, sqlProfile.ClusterName)
+	resource.Test(t, resource.TestCase{
+		PreCheck:  func() { acc.TestAccEraPreCheck(t) },
+		Providers: acc.TestAccProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: config,
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceNameProfile, "name", name),
+					resource.TestCheckResourceAttr(resourceNameProfile, "engine_type", "sqlserver_database"),
+					resource.TestCheckResourceAttr(resourceNameProfile, "versions.#", "1"),
+				),
+			},
+		},
+	})
+}
+
 func TestAccEraProfile_ByDatabaseParams(t *testing.T) {
 	name := "test-software-tf"
 	desc := "this is software desc"
@@ -163,6 +226,100 @@ func testAccEraProfileConfigBySoftware(name, desc string) string {
 			published = true
 		}
 	`, name, desc)
+}
+
+func testAccEraProfileConfigBySoftwareSQLServer(name, desc, sourceDBServerID, clusterID string) string {
+	return fmt.Sprintf(`
+		resource "nutanix_ndb_profile" "acctest-managed-profile" {
+			name = "%[1]s"
+			description = "%[2]s"
+			engine_type = "sqlserver_database"
+			software_profile {
+				sqlserver_database {
+					source_dbserver_id = "%[3]s"
+					base_profile_version_name = "%[1]s (1.0)"
+					os_notes = "acceptance test"
+				}
+				available_cluster_ids = ["%[4]s"]
+			}
+		}
+	`, name, desc, sourceDBServerID, clusterID)
+}
+
+func TestAccEraProfile_ByDatabaseParamsSQLServer(t *testing.T) {
+	name := "test-dbparams-sqlserver-tf"
+	desc := "this is sqlserver database parameter desc"
+	resource.Test(t, resource.TestCase{
+		PreCheck:  func() { acc.TestAccEraPreCheck(t) },
+		Providers: acc.TestAccProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccEraProfileConfigByDatabaseParamsSQLServer(name, desc, "instance"),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceNameProfile, "name", name),
+					resource.TestCheckResourceAttr(resourceNameProfile, "engine_type", "sqlserver_database"),
+					resource.TestCheckResourceAttr(resourceNameProfile, "versions.0.topology", "instance"),
+				),
+			},
+		},
+	})
+}
+
+func testAccEraProfileConfigByDatabaseParamsSQLServer(name, desc, topology string) string {
+	return fmt.Sprintf(`
+		resource "nutanix_ndb_profile" "acctest-managed-profile" {
+			name = "%[1]s"
+			description = "%[2]s"
+			engine_type = "sqlserver_database"
+			database_parameter_profile {
+				sqlserver_database {
+					%[3]s {}
+				}
+			}
+		}
+	`, name, desc, topology)
+}
+
+func TestAccEraProfile_ByNetworkSQLServer(t *testing.T) {
+	name := "test-network-sqlserver-tf"
+	desc := "this is sqlserver network profile desc"
+	resource.Test(t, resource.TestCase{
+		PreCheck:  func() { acc.TestAccEraPreCheck(t) },
+		Providers: acc.TestAccProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccEraProfileConfigByNetworkSQLServer(name, desc, testVars.SubnetName),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttr(resourceNameProfile, "name", name),
+					resource.TestCheckResourceAttr(resourceNameProfile, "engine_type", "sqlserver_database"),
+					resource.TestCheckResourceAttr(resourceNameProfile, "versions.0.topology", "ALL"),
+				),
+			},
+		},
+	})
+}
+
+func testAccEraProfileConfigByNetworkSQLServer(name, desc, subnet string) string {
+	return fmt.Sprintf(`
+		data "nutanix_ndb_clusters" "clusters"{}
+
+		resource "nutanix_ndb_profile" "acctest-managed-profile" {
+			name = "%[1]s"
+			description = "%[2]s"
+			engine_type = "sqlserver_database"
+			network_profile{
+				topology = "single"
+				sqlserver_database{
+					single_instance{
+						vlan_name = "%[3]s"
+					}
+				}
+				version_cluster_association{
+					nx_cluster_id = data.nutanix_ndb_clusters.clusters.clusters[0].id
+				}
+			}
+		}
+	`, name, desc, subnet)
 }
 
 func testAccEraProfileConfigByNetwork(name, desc, subnet string) string {

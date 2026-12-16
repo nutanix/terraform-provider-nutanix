@@ -1,3 +1,23 @@
+## Unreleased
+
+### What's New
+
+- **Enhancements**
+  - **NDB Software Profile**: `nutanix_ndb_profile` and `nutanix_ndb_software_version_profile` now support Microsoft SQL Server through the new `sqlserver_database` block. Exactly one of `postgres_database` or `sqlserver_database` must be given. `topology` in `software_profile` is now optional and is ignored for `sqlserver_database`.
+
+  - **NDB Software Profile**: new `source_dbserver_name` (in the engine blocks) and `available_cluster_names` arguments let users give names instead of ids. They conflict with `source_dbserver_id` and `available_cluster_ids`.
+
+  - **NDB Software Profile**: the `sqlserver_database` block supports `installer_file_locations`, `patch_location_username` and `patch_location_password` to create the profile from installer files. `patch_location_password` is write-only and is not stored in the state.
+
+  - **NDB Database Parameter Profile**: `nutanix_ndb_profile` now supports Microsoft SQL Server database parameter profiles through `database_parameter_profile.sqlserver_database`, with an `instance` or a `database` level block. Exactly one of `postgres_database` or `sqlserver_database` must be given.
+
+  - **NDB Network Profile**: `nutanix_ndb_profile` now supports Microsoft SQL Server network profiles through `network_profile.sqlserver_database` with `single_instance` or `ha_instance`. `version_cluster_association` accepts the new `nx_cluster_name` argument as an alternative to `nx_cluster_id`, and `ha_instance` accepts `enable_ip_address_selection`. Exactly one of `postgres_database` or `sqlserver_database` must be given.
+
+- **Bug Fixes**
+  - **NDB Network Profile**: `version_cluster_association` no longer sends empty entries, an unknown cluster name or id now returns an error instead of panicking, and `enable_ip_address_selection` is no longer sent when it is not set.
+  - **NDB Database Parameter Profile**: a `database_parameter_profile` without `postgres_database` no longer panics.
+  - **NDB Software Profile**: `available_cluster_ids` set inside `software_profile` of `nutanix_ndb_profile` was never sent to NDB. It is now sent on create and update.
+
 ## 2.5.1 (November 12, 2026)
 
 [Full Changelog](https://github.com/nutanix/terraform-provider-nutanix/compare/v2.5.0...v2.5.1)
