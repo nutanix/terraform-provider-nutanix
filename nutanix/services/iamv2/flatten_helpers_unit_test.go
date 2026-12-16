@@ -536,10 +536,10 @@ func TestUnitFlattenUserGroupConfiguration(t *testing.T) {
 				GroupSearchBase:           utils.StringPtr("ou=groups"),
 			},
 			want: []map[string]interface{}{{
-				"group_object_class":           utils.StringPtr("member"),
-				"group_search_base":            utils.StringPtr("dn"),
-				"group_member_attribute":       utils.StringPtr("group"),
-				"group_member_attribute_value": utils.StringPtr("ou=groups"),
+				"group_object_class":           utils.StringPtr("group"),
+				"group_search_base":            utils.StringPtr("ou=groups"),
+				"group_member_attribute":       utils.StringPtr("member"),
+				"group_member_attribute_value": utils.StringPtr("dn"),
 			}},
 		},
 	}
@@ -585,6 +585,29 @@ func TestUnitFlattenOpenLdapConfig(t *testing.T) {
 			require.Equal(t, tt.want, flattenOpenLdapConfig(tt.in))
 		})
 	}
+}
+
+// What the provider sends to the API must come back unchanged in the state.
+func TestUnitOpenLdapConfigRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	config := []interface{}{map[string]interface{}{
+		"user_configuration": []interface{}{map[string]interface{}{
+			"user_object_class":  "posixAccount",
+			"user_search_base":   "dc=example,dc=com",
+			"username_attribute": "uid",
+		}},
+		"user_group_configuration": []interface{}{map[string]interface{}{
+			"group_object_class":           "posixGroup",
+			"group_search_base":            "ou=Group,dc=example,dc=com",
+			"group_member_attribute":       "memberUid",
+			"group_member_attribute_value": "uid",
+		}},
+	}}
+
+	d := schema.TestResourceDataRaw(t, ResourceNutanixDirectoryServicesV2().Schema, map[string]interface{}{})
+	require.NoError(t, d.Set("open_ldap_configuration", flattenOpenLdapConfig(expandOpenLdapConfig(config))))
+	require.Equal(t, config, d.Get("open_ldap_configuration"))
 }
 
 func TestUnitFlattenIdpMetadata(t *testing.T) {
