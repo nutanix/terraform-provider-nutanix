@@ -7,6 +7,7 @@ import (
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/schema"
 	"github.com/stretchr/testify/require"
+	conns "github.com/terraform-providers/terraform-provider-nutanix/nutanix"
 	v3 "github.com/terraform-providers/terraform-provider-nutanix/nutanix/sdks/v3/prism"
 	"github.com/terraform-providers/terraform-provider-nutanix/utils"
 )
@@ -554,5 +555,55 @@ func TestUnitResourceDatasourceStateUpgradeV0(t *testing.T) {
 		require.Equal(t, []interface{}{
 			map[string]interface{}{"name": "tier", "value": "app"},
 		}, got["categories"])
+	})
+}
+
+// fakeClusterService returns one cluster for both cluster data sources.
+type fakeClusterService struct {
+	v3.Service
+	cluster *v3.ClusterIntentResponse
+}
+
+func (f *fakeClusterService) GetCluster(string) (*v3.ClusterIntentResponse, error) {
+	return f.cluster, nil
+}
+
+func (f *fakeClusterService) ListAllCluster(string) (*v3.ClusterListIntentResponse, error) {
+	return &v3.ClusterListIntentResponse{
+		APIVersion: utils.StringPtr("3.1"),
+		Entities:   []*v3.ClusterIntentResponse{f.cluster},
+	}, nil
+}
+
+func TestUnitClusterNtpAndNameServers(t *testing.T) {
+	t.Parallel()
+
+	meta := &conns.Client{API: &v3.Client{V3: &fakeClusterService{cluster: &v3.ClusterIntentResponse{
+		Metadata: &v3.Metadata{UUID: utils.StringPtr("uuid-1")},
+		Status: &v3.ClusterDefStatus{
+			Resources: &v3.ClusterObj{
+				Config: &v3.ClusterConfig{},
+				Network: &v3.ClusterNetwork{
+					NTPServerIPList:  []*string{utils.StringPtr("10.0.0.123")},
+					NameServerIPList: []*string{utils.StringPtr("10.0.0.53")},
+				},
+			},
+		},
+	}}}}
+
+	t.Run("cluster", func(t *testing.T) {
+		t.Parallel()
+		d := schema.TestResourceDataRaw(t, DataSourceNutanixCluster().Schema, map[string]interface{}{"cluster_id": "uuid-1"})
+		require.False(t, dataSourceNutanixClusterRead(context.Background(), d, meta).HasError())
+		require.Equal(t, []interface{}{"10.0.0.123"}, d.Get("ntp_server_ip_list"))
+		require.Equal(t, []interface{}{"10.0.0.53"}, d.Get("name_server_ip_list"))
+	})
+
+	t.Run("clusters", func(t *testing.T) {
+		t.Parallel()
+		d := schema.TestResourceDataRaw(t, DataSourceNutanixClusters().Schema, map[string]interface{}{})
+		require.False(t, dataSourceNutanixClustersRead(context.Background(), d, meta).HasError())
+		require.Equal(t, []interface{}{"10.0.0.123"}, d.Get("entities.0.ntp_server_ip_list"))
+		require.Equal(t, []interface{}{"10.0.0.53"}, d.Get("entities.0.name_server_ip_list"))
 	})
 }
