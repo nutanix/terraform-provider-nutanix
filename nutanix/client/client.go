@@ -13,6 +13,7 @@ import (
 	"net/url"
 	"os"
 	"strings"
+	"time"
 
 	"github.com/PaesslerAG/jsonpath"
 	"github.com/hashicorp/terraform-plugin-sdk/v2/helper/logging"
@@ -28,6 +29,8 @@ const (
 	mediaType       = "application/json"
 	formEncodedType = "application/x-www-form-urlencoded"
 	octetStreamType = "application/octet-stream"
+	// httpClientTimeout bounds one API call. Long NDB work is polled as separate calls.
+	httpClientTimeout = 3 * time.Minute
 )
 
 // Client Config Configuration of the client
@@ -181,15 +184,15 @@ func NewBaseClient(credentials *Credentials, absolutePath string, isHTTP bool) (
 		return nil, fmt.Errorf("absolutePath argument must be passed")
 	}
 
-	httpClient := http.DefaultClient
-
 	transCfg := &http.Transport{
-
 		TLSClientConfig: &tls.Config{
 			InsecureSkipVerify: credentials.Insecure,
 		},
 	}
-	httpClient.Transport = logging.NewTransport("Nutanix", transCfg)
+	httpClient := &http.Client{
+		Timeout:   httpClientTimeout,
+		Transport: logging.NewTransport("Nutanix", transCfg),
+	}
 
 	protocol := httpsPrefix
 	if isHTTP {

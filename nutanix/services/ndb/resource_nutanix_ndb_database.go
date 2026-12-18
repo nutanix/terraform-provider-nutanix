@@ -2,8 +2,11 @@ package ndb
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
+	"net"
+	"net/url"
 	"time"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -120,6 +123,7 @@ func ResourceDatabaseInstance() *schema.Resource {
 				Type:     schema.TypeBool,
 				Optional: true,
 				Default:  false,
+				ForceNew: true,
 			},
 
 			"autotunestagingdrive": {
@@ -132,6 +136,7 @@ func ResourceDatabaseInstance() *schema.Resource {
 				Type:     schema.TypeInt,
 				Optional: true,
 				Default:  1,
+				ForceNew: true,
 			},
 
 			"vm_password": {
@@ -167,9 +172,10 @@ func ResourceDatabaseInstance() *schema.Resource {
 				},
 			},
 			"postgresql_info": {
-				Type:     schema.TypeList,
-				Optional: true,
-				MaxItems: 1,
+				Type:          schema.TypeList,
+				Optional:      true,
+				MaxItems:      1,
+				ConflictsWith: []string{"oracle_info"},
 				Elem: &schema.Resource{
 					Schema: map[string]*schema.Schema{
 						"listener_port": {
@@ -288,6 +294,8 @@ func ResourceDatabaseInstance() *schema.Resource {
 					},
 				},
 			},
+
+			"oracle_info": oracleInfoSchema(),
 
 			"maintenance_tasks": {
 				Type:     schema.TypeList,
@@ -515,23 +523,23 @@ func buildEraRequest(d *schema.ResourceData) (*era.ProvisionDatabaseRequest, err
 	return &era.ProvisionDatabaseRequest{
 		Databasetype:             utils.StringPtr(d.Get("databasetype").(string)),
 		Name:                     utils.StringPtr(d.Get("name").(string)),
-		Databasedescription:      utils.StringPtr(d.Get("description").(string)),
+		Databasedescription:      optionalStringPtr(d.Get("description").(string)),
 		Softwareprofileid:        utils.StringPtr(d.Get("softwareprofileid").(string)),
 		Softwareprofileversionid: utils.StringPtr(d.Get("softwareprofileversionid").(string)),
 		Computeprofileid:         utils.StringPtr(d.Get("computeprofileid").(string)),
 		Networkprofileid:         utils.StringPtr(d.Get("networkprofileid").(string)),
 		Dbparameterprofileid:     utils.StringPtr(d.Get("dbparameterprofileid").(string)),
-		DatabaseServerID:         utils.StringPtr(d.Get("dbserverid").(string)),
+		DatabaseServerID:         optionalStringPtr(d.Get("dbserverid").(string)),
 		Timemachineinfo:          buildTimeMachineFromResourceData(d.Get("timemachineinfo").(*schema.Set)),
 		Actionarguments:          expandActionArguments(d),
 		Createdbserver:           d.Get("createdbserver").(bool),
 		Nodecount:                utils.IntPtr(d.Get("nodecount").(int)),
 		Nxclusterid:              utils.StringPtr(d.Get("nxclusterid").(string)),
-		Sshpublickey:             utils.StringPtr(d.Get("sshpublickey").(string)),
+		Sshpublickey:             optionalStringPtr(d.Get("sshpublickey").(string)),
 		Clustered:                d.Get("clustered").(bool),
 		Nodes:                    buildNodesFromResourceData(d.Get("nodes").(*schema.Set)),
 		Autotunestagingdrive:     d.Get("autotunestagingdrive").(bool),
-		VMPassword:               utils.StringPtr(d.Get("vm_password").(string)),
+		VMPassword:               optionalStringPtr(d.Get("vm_password").(string)),
 		Tags:                     expandTags(d.Get("tags").([]interface{})),
 		MaintenanceTasks:         expandMaintenanceTasks(d.Get("maintenance_tasks").([]interface{})),
 		ClusterInfo:              expandClusterInfo(d.Get("cluster_info").([]interface{})),
@@ -804,6 +812,10 @@ func cleanupRefresh(ctx context.Context, conn *era.Client, opID era.GetOperation
 	return func() (interface{}, string, error) {
 		opRes, err := conn.Service.GetOperation(opID)
 		if err != nil {
+			if retryableNDBPollError(err) {
+				log.Printf("[WARN] NDB cleanup operation %s poll will retry: %s", opID.OperationID, err)
+				return nil, "PENDING", nil
+			}
 			return nil, "FAILED", err
 		}
 		// Status 5: COMPLETED, Status 17: WARNING (treated as COMPLETED for cleanup)
@@ -869,8 +881,309 @@ func cleanupOrphanedNodes(ctx context.Context, d *schema.ResourceData, conn *era
 	return nil
 }
 
+func optionalStringPtr(v string) *string {
+	if len(v) == 0 {
+		return nil
+	}
+	return utils.StringPtr(v)
+}
+
+func oracleInfoSchema() *schema.Schema {
+	return &schema.Schema{
+		Type:          schema.TypeList,
+		Optional:      true,
+		MaxItems:      1,
+		ForceNew:      true,
+		ConflictsWith: []string{"postgresql_info"},
+		Description:   "Oracle provision arguments. single_instance, siha, and rac are supported.",
+		Elem: &schema.Resource{
+			Schema: map[string]*schema.Schema{
+				"topology": {
+					Type:         schema.TypeString,
+					Optional:     true,
+					Default:      "single_instance",
+					ForceNew:     true,
+					ValidateFunc: validation.StringInSlice([]string{"single_instance", "siha", "rac"}, false),
+					Description:  "Oracle deployment shape. single_instance, siha, or rac. siha sets enable_ha. siha and rac require cluster_name and sys_asm_password. rac also requires scan_name, clustered, and nodes.",
+				},
+				"listener_port": {
+					Type:        schema.TypeString,
+					Required:    true,
+					ForceNew:    true,
+					Description: "Oracle listener port.",
+				},
+				"database_size": {
+					Type:        schema.TypeString,
+					Required:    true,
+					ForceNew:    true,
+					Description: "Initial database size in GB.",
+				},
+				"database_fra_size": {
+					Type:        schema.TypeString,
+					Required:    true,
+					ForceNew:    true,
+					Description: "Fast recovery area size in GB.",
+				},
+				"dbserver_name": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Description: "Database server name sent to NDB. Required for single_instance, siha, and rac. RAC node VM names are set on nodes.vmname.",
+				},
+				"cluster_name": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Description: "Database server cluster name. Required when topology is siha or rac.",
+				},
+				"sys_asm_password": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Sensitive:   true,
+					Description: "ASM SYS password. Required when topology is siha or rac.",
+				},
+				"scan_name": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Description: "SCAN name. Required when topology is rac.",
+				},
+				"asm_driver": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Description: "ASM driver. Sent for rac. Defaults to None when unset.",
+				},
+				"global_database_name": {
+					Type:        schema.TypeString,
+					Required:    true,
+					ForceNew:    true,
+					Description: "Oracle global database name.",
+				},
+				"db_unique_name": {
+					Type:        schema.TypeString,
+					Required:    true,
+					ForceNew:    true,
+					Description: "Oracle DB_UNIQUE_NAME.",
+				},
+				"oracle_sid": {
+					Type:        schema.TypeString,
+					Required:    true,
+					ForceNew:    true,
+					Description: "Oracle SID.",
+				},
+				"sys_password": {
+					Type:        schema.TypeString,
+					Required:    true,
+					ForceNew:    true,
+					Sensitive:   true,
+					Description: "Password for the SYS user.",
+				},
+				"system_password": {
+					Type:        schema.TypeString,
+					Required:    true,
+					ForceNew:    true,
+					Sensitive:   true,
+					Description: "Password for the SYSTEM user.",
+				},
+				"db_character_set": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					Default:     "AL32UTF8",
+					ForceNew:    true,
+					Description: "Database character set.",
+				},
+				"national_character_set": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					Default:     "AL16UTF16",
+					ForceNew:    true,
+					Description: "National character set.",
+				},
+				"working_dir": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					Default:     "/tmp",
+					ForceNew:    true,
+					Description: "Working directory used during provision.",
+				},
+				"pre_create_script": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Description: "OS command run before the database is created.",
+				},
+				"post_create_script": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Description: "OS command run after the database is created.",
+				},
+				"delete_logs_older_than": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					Default:     "0",
+					ForceNew:    true,
+					Description: "Age, in days, after which logs are deleted. 0 keeps the NDB default.",
+				},
+				"enable_tde": {
+					Type:        schema.TypeBool,
+					Optional:    true,
+					Default:     false,
+					ForceNew:    true,
+					Description: "Enable Transparent Data Encryption.",
+				},
+				"tde_encryption_passphrase": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Sensitive:   true,
+					Description: "TDE encryption passphrase. Required when enable_tde is true.",
+				},
+				"enable_ha": {
+					Type:        schema.TypeBool,
+					Optional:    true,
+					Default:     false,
+					ForceNew:    true,
+					Description: "Sent as enable_ha. topology = siha forces this to true.",
+				},
+				"enable_cdb": {
+					Type:        schema.TypeBool,
+					Optional:    true,
+					Default:     false,
+					ForceNew:    true,
+					Description: "Create the database as a container database.",
+				},
+				"pdb_name": {
+					Type:        schema.TypeString,
+					Optional:    true,
+					ForceNew:    true,
+					Description: "Pluggable database name. Required when enable_cdb is true.",
+				},
+				"auto_tune_staging_drive": {
+					Type:        schema.TypeBool,
+					Optional:    true,
+					Default:     true,
+					ForceNew:    true,
+					Description: "Auto-tune the staging drive. Also sent as a top-level autoTuneStagingDrive value via autotunestagingdrive.",
+				},
+				"ensure_vm_host_distribution": {
+					Type:        schema.TypeBool,
+					Optional:    true,
+					Default:     false,
+					ForceNew:    true,
+					Description: "Place database server VMs on different hosts.",
+				},
+			},
+		},
+	}
+}
+
+func appendOracleActionArguments(d *schema.ResourceData, args []*era.Actionarguments) []*era.Actionarguments {
+	oracle, ok := d.GetOk("oracle_info")
+	if !ok || len(oracle.([]interface{})) == 0 {
+		return args
+	}
+	val := oracle.([]interface{})[0].(map[string]interface{})
+	topology, _ := val["topology"].(string)
+	if topology == "" {
+		topology = "single_instance"
+	}
+	// siha forces enable_ha. The RAC capture sends enable_ha false.
+	enableHA := topology == "siha" || (topology != "rac" && val["enable_ha"] == true)
+
+	// Order matches the NDB single-instance provision body. False booleans are sent.
+	// Conditional arguments are inserted only when set, so the default body stays the same.
+	// asm_driver is inserted for RAC, after database_fra_size, where the RAC capture places it.
+	args = append(args,
+		&era.Actionarguments{Name: "listener_port", Value: val["listener_port"]},
+		&era.Actionarguments{Name: "database_size", Value: val["database_size"]},
+		&era.Actionarguments{Name: "enable_tde", Value: val["enable_tde"]},
+	)
+	if phrase, _ := val["tde_encryption_passphrase"].(string); phrase != "" {
+		args = append(args, &era.Actionarguments{Name: "tde_encryption_passphrase", Value: phrase})
+	}
+	args = append(args,
+		&era.Actionarguments{Name: "db_character_set", Value: val["db_character_set"]},
+		&era.Actionarguments{Name: "national_character_set", Value: val["national_character_set"]},
+	)
+	if preScript, _ := val["pre_create_script"].(string); preScript != "" {
+		args = append(args, &era.Actionarguments{Name: "pre_create_script", Value: preScript})
+	}
+	if postScript, _ := val["post_create_script"].(string); postScript != "" {
+		args = append(args, &era.Actionarguments{Name: "post_create_script", Value: postScript})
+	}
+	args = append(args,
+		&era.Actionarguments{Name: "working_dir", Value: val["working_dir"]},
+		&era.Actionarguments{Name: "enable_ha", Value: enableHA},
+		&era.Actionarguments{Name: "auto_tune_staging_drive", Value: val["auto_tune_staging_drive"]},
+		&era.Actionarguments{Name: "enable_cdb", Value: val["enable_cdb"]},
+	)
+	if pdbName, _ := val["pdb_name"].(string); pdbName != "" {
+		args = append(args, &era.Actionarguments{Name: "pdb_name", Value: pdbName})
+	}
+	args = append(args, &era.Actionarguments{Name: "database_fra_size", Value: val["database_fra_size"]})
+	if topology == "rac" {
+		driver, _ := val["asm_driver"].(string)
+		if driver == "" {
+			driver = "None"
+		}
+		args = append(args, &era.Actionarguments{Name: "asm_driver", Value: driver})
+	}
+	args = append(args,
+		&era.Actionarguments{Name: "delete_logs_older_than", Value: val["delete_logs_older_than"]},
+		&era.Actionarguments{Name: "ensure_vm_host_distribution", Value: val["ensure_vm_host_distribution"]},
+	)
+	if topology == "rac" {
+		return appendRACActionArguments(args, val)
+	}
+	if name, _ := val["dbserver_name"].(string); name != "" {
+		args = append(args, &era.Actionarguments{Name: "dbserver_name", Value: name})
+	}
+	if clusterName, _ := val["cluster_name"].(string); clusterName != "" {
+		args = append(args, &era.Actionarguments{Name: "cluster_name", Value: clusterName})
+	}
+	args = append(args,
+		&era.Actionarguments{Name: "global_database_name", Value: val["global_database_name"]},
+		&era.Actionarguments{Name: "db_unique_name", Value: val["db_unique_name"]},
+		&era.Actionarguments{Name: "oracle_sid", Value: val["oracle_sid"]},
+		&era.Actionarguments{Name: "sys_password", Value: val["sys_password"]},
+		&era.Actionarguments{Name: "system_password", Value: val["system_password"]},
+	)
+	if asmPassword, _ := val["sys_asm_password"].(string); asmPassword != "" {
+		args = append(args, &era.Actionarguments{Name: "sys_asm_password", Value: asmPassword})
+	}
+	return args
+}
+
+// appendRACActionArguments follows the captured RAC provision order:
+// cluster_name, dbserver_name, sys_asm_password, scan_name, then the database identity arguments.
+func appendRACActionArguments(args []*era.Actionarguments, val map[string]interface{}) []*era.Actionarguments {
+	if clusterName, _ := val["cluster_name"].(string); clusterName != "" {
+		args = append(args, &era.Actionarguments{Name: "cluster_name", Value: clusterName})
+	}
+	if name, _ := val["dbserver_name"].(string); name != "" {
+		args = append(args, &era.Actionarguments{Name: "dbserver_name", Value: name})
+	}
+	if asmPassword, _ := val["sys_asm_password"].(string); asmPassword != "" {
+		args = append(args, &era.Actionarguments{Name: "sys_asm_password", Value: asmPassword})
+	}
+	if scanName, _ := val["scan_name"].(string); scanName != "" {
+		args = append(args, &era.Actionarguments{Name: "scan_name", Value: scanName})
+	}
+	return append(args,
+		&era.Actionarguments{Name: "global_database_name", Value: val["global_database_name"]},
+		&era.Actionarguments{Name: "db_unique_name", Value: val["db_unique_name"]},
+		&era.Actionarguments{Name: "oracle_sid", Value: val["oracle_sid"]},
+		&era.Actionarguments{Name: "sys_password", Value: val["sys_password"]},
+		&era.Actionarguments{Name: "system_password", Value: val["system_password"]},
+	)
+}
+
 func expandActionArguments(d *schema.ResourceData) []*era.Actionarguments {
 	args := []*era.Actionarguments{}
+	args = appendOracleActionArguments(d, args)
 	if post, ok := d.GetOk("postgresql_info"); ok && (len(post.([]interface{}))) > 0 {
 		brr := post.([]interface{})
 
@@ -1046,17 +1359,34 @@ func eraRefresh(ctx context.Context, conn *era.Client, opID era.GetOperationRequ
 	return func() (interface{}, string, error) {
 		opRes, err := conn.Service.GetOperation(opID)
 		if err != nil {
+			if retryableNDBPollError(err) {
+				log.Printf("[WARN] NDB operation %s poll will retry: %s", opID.OperationID, err)
+				return nil, "PENDING", nil
+			}
 			return nil, "FAILED", err
 		}
-		if *opRes.Status == "5" || *opRes.Status == "4" {
-			if *opRes.Status == "5" {
-				return opRes, "COMPLETED", nil
+		// Status 5 is success. Status 17 is success with a warning, such as RAC VMs placed on one host.
+		if *opRes.Status == "5" || *opRes.Status == "17" {
+			if *opRes.Status == "17" {
+				log.Printf("[WARN] NDB operation %s completed with warning: %s", opID.OperationID, utils.StringValue(opRes.Message))
 			}
+			return opRes, "COMPLETED", nil
+		}
+		if *opRes.Status == "4" {
 			return opRes, "FAILED",
 				fmt.Errorf("error_detail: %s, percentage_complete: %s", utils.StringValue(opRes.Message), utils.StringValue(opRes.Percentagecomplete))
 		}
 		return opRes, "PENDING", nil
 	}
+}
+
+func retryableNDBPollError(err error) bool {
+	var netErr net.Error
+	if errors.As(err, &netErr) {
+		return true
+	}
+	var urlErr *url.Error
+	return errors.As(err, &urlErr)
 }
 
 func expandTags(pr []interface{}) []*era.Tags {

@@ -4,12 +4,12 @@ page_title: "NUTANIX: nutanix_ndb_database"
 sidebar_current: "docs-nutanix-resource-ndb-database"
 description: |-
   This operation submits a request to create, update and delete database instance in Nutanix database service (NDB).
-  Note: For 1.8.0 release, only postgress database type is qualified and officially supported.
+  Postgres, Oracle single instance, Oracle SIHA, and Oracle RAC are supported.
 ---
 
 # nutanix_ndb_database
 
-Provides a resource to create database instance based on the input parameters. For 1.8.0 release, only postgress database type is qualified and officially supported.
+Provides a resource to create database instance based on the input parameters. Postgres, Oracle single instance, Oracle SIHA, and Oracle RAC are supported.
 
 ## Example Usage
 
@@ -99,6 +99,240 @@ resource "nutanix_ndb_database" "dbp" {
 }
 ```
 
+
+### NDB database resource to provision an Oracle single instance
+
+```hcl
+resource "nutanix_ndb_database" "oracle_sidb" {
+    databasetype             = "oracle_database"
+    name                     = "oracle-sidb"
+    softwareprofileid        = "{{ software_profile_id }}"
+    softwareprofileversionid = "{{ software_profile_version_id }}"
+    computeprofileid         = "{{ compute_profile_id }}"
+    networkprofileid         = "{{ network_profile_id }}"
+    dbparameterprofileid     = "{{ db_parameter_profile_id }}"
+    nxclusterid              = "{{ nx_cluster_id }}"
+
+    createdbserver       = true
+    clustered            = false
+    nodecount            = 1
+    autotunestagingdrive = true
+
+    oracle_info {
+        listener_port        = "1521"
+        database_size        = "200"
+        database_fra_size    = "200"
+        dbserver_name        = "oracle-sidb-vm"
+        global_database_name = "SIDB01"
+        db_unique_name       = "SIDB01"
+        oracle_sid           = "SIDB01"
+        sys_password         = var.sys_password
+        system_password      = var.system_password
+    }
+
+    timemachineinfo {
+        name             = "oracle-sidb-tm"
+        slaid            = "{{ sla_id }}"
+        autotunelogdrive = true
+        schedule {
+            snapshottimeofday {
+                hours   = 1
+                minutes = 0
+                seconds = 0
+            }
+            continuousschedule {
+                enabled           = true
+                logbackupinterval = 120
+                snapshotsperday   = 1
+            }
+            weeklyschedule {
+                enabled   = true
+                dayofweek = "THURSDAY"
+            }
+            monthlyschedule {
+                enabled    = true
+                dayofmonth = 17
+            }
+            quartelyschedule {
+                enabled    = true
+                startmonth = "JANUARY"
+                dayofmonth = 17
+            }
+            yearlyschedule {
+                enabled    = false
+                dayofmonth = 31
+                month      = "DECEMBER"
+            }
+        }
+    }
+}
+```
+
+### NDB database resource to provision an Oracle SIHA database
+
+```hcl
+resource "nutanix_ndb_database" "oracle_siha" {
+    databasetype             = "oracle_database"
+    name                     = "oracle-siha"
+    softwareprofileid        = "{{ software_profile_id }}"
+    softwareprofileversionid = "{{ software_profile_version_id }}"
+    computeprofileid         = "{{ compute_profile_id }}"
+    networkprofileid         = "{{ network_profile_id }}"
+    dbparameterprofileid     = "{{ db_parameter_profile_id }}"
+    nxclusterid              = "{{ nx_cluster_id }}"
+
+    createdbserver       = true
+    clustered            = false
+    nodecount            = 1
+    autotunestagingdrive = true
+
+    oracle_info {
+        topology             = "siha"
+        enable_ha            = true
+        listener_port        = "1521"
+        database_size        = "200"
+        database_fra_size    = "200"
+        dbserver_name        = "oracle-siha-vm"
+        cluster_name         = "oracle-siha-cluster"
+        global_database_name = "SIHA01"
+        db_unique_name       = "SIHA01"
+        oracle_sid           = "SIHA01"
+        sys_password         = var.sys_password
+        system_password      = var.system_password
+        sys_asm_password     = var.sys_asm_password
+    }
+
+    timemachineinfo {
+        name             = "oracle-siha-tm"
+        slaid            = "{{ sla_id }}"
+        autotunelogdrive = true
+        schedule {
+            snapshottimeofday {
+                hours   = 1
+                minutes = 0
+                seconds = 0
+            }
+            continuousschedule {
+                enabled           = true
+                logbackupinterval = 120
+                snapshotsperday   = 1
+            }
+            weeklyschedule {
+                enabled   = true
+                dayofweek = "THURSDAY"
+            }
+            monthlyschedule {
+                enabled    = true
+                dayofmonth = 17
+            }
+            quartelyschedule {
+                enabled    = true
+                startmonth = "JANUARY"
+                dayofmonth = 17
+            }
+            yearlyschedule {
+                enabled    = false
+                dayofmonth = 31
+                month      = "DECEMBER"
+            }
+        }
+    }
+}
+```
+
+### NDB database resource to provision an Oracle RAC database
+
+```hcl
+resource "nutanix_ndb_database" "oracle_rac" {
+    databasetype             = "oracle_database"
+    name                     = "oracle-rac"
+    softwareprofileid        = "{{ software_profile_id }}"
+    softwareprofileversionid = "{{ software_profile_version_id }}"
+    computeprofileid         = "{{ compute_profile_id }}"
+    networkprofileid         = "{{ network_profile_id }}"
+    dbparameterprofileid     = "{{ db_parameter_profile_id }}"
+    nxclusterid              = "{{ nx_cluster_id }}"
+
+    createdbserver       = true
+    clustered            = true
+    nodecount            = 3
+    autotunestagingdrive = true
+
+    oracle_info {
+        topology             = "rac"
+        listener_port        = "1521"
+        database_size        = "200"
+        database_fra_size    = "200"
+        dbserver_name        = "oracle-rac-dbserver"
+        cluster_name         = "oracle-rac-cluster"
+        scan_name            = "oracle-rac-scan"
+        global_database_name = "RAC01"
+        db_unique_name       = "RAC01"
+        oracle_sid           = "RAC01"
+        sys_password         = var.sys_password
+        system_password      = var.system_password
+        sys_asm_password     = var.sys_asm_password
+    }
+
+    nodes {
+        vmname = "oracle-rac-vm1"
+        properties {
+            name  = "node_type"
+            value = "database"
+        }
+    }
+    nodes {
+        vmname = "oracle-rac-vm2"
+        properties {
+            name  = "node_type"
+            value = "database"
+        }
+    }
+    nodes {
+        vmname = "oracle-rac-vm3"
+        properties {
+            name  = "node_type"
+            value = "database"
+        }
+    }
+
+    timemachineinfo {
+        name             = "oracle-rac-tm"
+        slaid            = "{{ sla_id }}"
+        autotunelogdrive = true
+        schedule {
+            snapshottimeofday {
+                hours   = 22
+                minutes = 0
+                seconds = 0
+            }
+            continuousschedule {
+                enabled           = true
+                logbackupinterval = 30
+                snapshotsperday   = 1
+            }
+            weeklyschedule {
+                enabled   = true
+                dayofweek = "FRIDAY"
+            }
+            monthlyschedule {
+                enabled    = true
+                dayofmonth = 18
+            }
+            quartelyschedule {
+                enabled    = true
+                startmonth = "JANUARY"
+                dayofmonth = 18
+            }
+            yearlyschedule {
+                enabled    = false
+                dayofmonth = 31
+                month      = "DECEMBER"
+            }
+        }
+    }
+}
+```
 
 ### NDB database resource to provision HA instance with new database server VM
 
@@ -366,9 +600,9 @@ The following arguments are supported:
 * `sshpublickey`: - (Optional) public key for ssh access to DB server VM
 * `createdbserver`: - (Optional) Set this to create new DB server VM. Default: true
 * `dbserverid`: - (Optional) DB server VM ID for creating instance on registered DB server VM
-* `clustered`: - (Optional) If clustered database. Default: false
+* `clustered`: - (Optional) If clustered database. Default: false. Changing this value replaces the database.
 * `autotunestagingdrive`: - (Optional) Enable auto tuning of staging drive. Default: true
-* `nodecount`: - (Optional) No. of nodes/db server vms. Default: 1
+* `nodecount`: - (Optional) No. of nodes/db server vms. Default: 1. Changing this value replaces the database.
 * `vm_password`: - (Optional) password for DB server VM and era drive user
 * `actionarguments`: - (Optional) action arguments for database. For postgress, you can use postgresql_info
 * `timemachineinfo`: - (Optional) time machine config
@@ -507,6 +741,38 @@ The postgresql_info attribute supports the following:
 * `archive_wal_expire_days` :- (Optional) archive wal expire days. Default is set to -1 
 * `backup_policy` :- (Optional) backup policy for instance. Default is "primary_only"
 * `enable_peer_auth` :- (Optional) enable peer auth . Default is set to false. 
+
+### oracle_info
+
+Oracle provision on a new database server VM. Do not set `sshpublickey`. `single_instance` and `siha` use `dbserver_name` and a single-instance network profile. `siha` and `rac` require `cluster_name` and `sys_asm_password`. `rac` also requires `scan_name`, `clustered = true`, `nodecount` of at least 2, and one `nodes` block per VM. Each RAC node sets `vmname` and `properties { name = "node_type" value = "database" }`. `enable_ha` is true for `siha` and false for `rac`.
+
+* `topology`: - (Optional) `single_instance`, `siha`, or `rac`. Default: `single_instance`.
+* `listener_port`: - (Required) Oracle listener port.
+* `database_size`: - (Required) Initial database size in GB.
+* `database_fra_size`: - (Required) Fast recovery area size in GB.
+* `dbserver_name`: - (Required) Database server name sent to NDB. For `rac`, node VM names are set on `nodes.vmname`.
+* `cluster_name`: - (Required for `siha` and `rac`) Database server cluster name.
+* `sys_asm_password`: - (Required for `siha` and `rac`) ASM SYS password. Sensitive.
+* `scan_name`: - (Required for `rac`) SCAN name.
+* `asm_driver`: - (Optional) ASM driver sent for `rac`. Default sent value: `None`.
+* `global_database_name`: - (Required) Oracle global database name.
+* `db_unique_name`: - (Required) Oracle DB_UNIQUE_NAME.
+* `oracle_sid`: - (Required) Oracle SID.
+* `sys_password`: - (Required) Password for SYS. Sensitive.
+* `system_password`: - (Required) Password for SYSTEM. Sensitive.
+* `db_character_set`: - (Optional) Database character set. Default: `AL32UTF8`.
+* `national_character_set`: - (Optional) National character set. Default: `AL16UTF16`.
+* `working_dir`: - (Optional) Working directory used during provision. Default: `/tmp`.
+* `delete_logs_older_than`: - (Optional) Days after which logs are deleted. Default: `0`.
+* `enable_tde`: - (Optional) Enable Transparent Data Encryption. Default: false.
+* `tde_encryption_passphrase`: - (Required when `enable_tde` is true) Encryption passphrase. Sensitive. Omit it when `enable_tde` is false.
+* `pre_create_script`: - (Optional) OS command run before the database is created.
+* `post_create_script`: - (Optional) OS command run after the database is created.
+* `enable_ha`: - (Optional) Forced to true when `topology` is `siha`. Left false for `rac`. Default: false.
+* `enable_cdb`: - (Optional) Create a container database. Default: false.
+* `pdb_name`: - (Required when `enable_cdb` is true) Pluggable database name. Omit it when `enable_cdb` is false.
+* `auto_tune_staging_drive`: - (Optional) Auto-tune the staging drive. Default: true. Set `autotunestagingdrive` to the same value.
+* `ensure_vm_host_distribution`: - (Optional) Place VMs on different hosts. Default: false.
 
 ## lifecycle
 
