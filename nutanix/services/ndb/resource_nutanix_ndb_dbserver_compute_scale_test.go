@@ -11,8 +11,8 @@ const resourceNameComputeScale = "nutanix_ndb_dbserver_compute_scale.acctest-man
 
 func TestAccEra_DBServerComputeScaleBasic(t *testing.T) {
 	resource.Test(t, resource.TestCase{
-		PreCheck:     func() { acc.TestAccEraPreCheck(t) },
-		Providers:    acc.TestAccProviders,
+		PreCheck:  func() { acc.TestAccEraPreCheck(t) },
+		Providers: acc.TestAccProviders,
 		Steps: []resource.TestStep{
 			{
 				Config: testAccEraDBServerComputeScaleConfig(),
@@ -24,6 +24,40 @@ func TestAccEra_DBServerComputeScaleBasic(t *testing.T) {
 			},
 		},
 	})
+}
+
+func TestAccEra_DBServerComputeScaleByProfileName(t *testing.T) {
+	resource.Test(t, resource.TestCase{
+		PreCheck:  func() { acc.TestAccEraPreCheck(t) },
+		Providers: acc.TestAccProviders,
+		Steps: []resource.TestStep{
+			{
+				Config: testAccEraDBServerComputeScaleByNameConfig(),
+				Check: resource.ComposeTestCheckFunc(
+					resource.TestCheckResourceAttrSet(resourceNameComputeScale, "dbserver_id"),
+					resource.TestCheckResourceAttrPair(resourceNameComputeScale, "compute_profile_name",
+						"data.nutanix_ndb_profiles.compute", "profiles.0.name"),
+					resource.TestCheckResourceAttrSet(resourceNameComputeScale, "compute_profile_id"),
+					resource.TestCheckResourceAttrSet(resourceNameComputeScale, "operation_id"),
+				),
+			},
+		},
+	})
+}
+
+func testAccEraDBServerComputeScaleByNameConfig() string {
+	return `
+		data "nutanix_ndb_dbservers" "all" {}
+
+		data "nutanix_ndb_profiles" "compute" {
+			profile_type = "Compute"
+		}
+
+		resource "nutanix_ndb_dbserver_compute_scale" "acctest-managed" {
+			dbserver_id          = data.nutanix_ndb_dbservers.all.dbservers.0.id
+			compute_profile_name = data.nutanix_ndb_profiles.compute.profiles.0.name
+		}
+	`
 }
 
 func testAccEraDBServerComputeScaleConfig() string {

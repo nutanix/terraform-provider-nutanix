@@ -2,6 +2,7 @@ package ndb
 
 import (
 	"context"
+	"fmt"
 	"log"
 
 	"github.com/hashicorp/terraform-plugin-sdk/v2/diag"
@@ -12,7 +13,7 @@ import (
 )
 
 // ResourceNutanixNDBDBServerComputeScale defines the Terraform resource for vertical compute scaling of NDB DB server VMs.
-// The resource ID is the DB server UUID, so the same VM can be scaled again by changing compute_profile_id.
+// The resource ID is the DB server UUID, so the same VM can be scaled again by changing the compute profile.
 func ResourceNutanixNDBDBServerComputeScale() *schema.Resource {
 	return &schema.Resource{
 		CreateContext: resourceNutanixNDBDBServerComputeScaleCreate,
@@ -33,9 +34,17 @@ func ResourceNutanixNDBDBServerComputeScale() *schema.Resource {
 				Description: "The UUID of the DB server VM to scale",
 			},
 			"compute_profile_id": {
-				Type:        schema.TypeString,
-				Required:    true,
-				Description: "The ID of the target compute profile for scaling. Changing this scales the same VM again.",
+				Type:         schema.TypeString,
+				Optional:     true,
+				Computed:     true,
+				ExactlyOneOf: []string{"compute_profile_id", "compute_profile_name"},
+				Description:  "The ID of the target compute profile for scaling. Changing this scales the same VM again.",
+			},
+			"compute_profile_name": {
+				Type:         schema.TypeString,
+				Optional:     true,
+				ExactlyOneOf: []string{"compute_profile_id", "compute_profile_name"},
+				Description:  "The name of an existing compute profile in NDB. Changing this scales the same VM again.",
 			},
 			"operation_id": {
 				Type:        schema.TypeString,
@@ -49,22 +58,52 @@ func ResourceNutanixNDBDBServerComputeScale() *schema.Resource {
 func resourceNutanixNDBDBServerComputeScaleCreate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
 	dbServerID := d.Get("dbserver_id").(string)
 	d.SetId(dbServerID)
-	return scaleDBServerCompute(ctx, d, meta, schema.TimeoutCreate)
+
+	computeProfileID, err := resolveComputeProfileID(ctx, d, meta)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+	return scaleDBServerCompute(ctx, d, meta, computeProfileID, schema.TimeoutCreate)
 }
 
 func resourceNutanixNDBDBServerComputeScaleUpdate(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
-	if !d.HasChange("compute_profile_id") {
+	if !d.HasChanges("compute_profile_id", "compute_profile_name") {
 		return resourceNutanixNDBDBServerComputeScaleRead(ctx, d, meta)
 	}
-	return scaleDBServerCompute(ctx, d, meta, schema.TimeoutUpdate)
+
+	computeProfileID, err := resolveComputeProfileID(ctx, d, meta)
+	if err != nil {
+		return diag.FromErr(err)
+	}
+
+	// Switching between compute_profile_id and compute_profile_name for the profile
+	// already applied must not submit another scale operation.
+	if oldID, _ := d.GetChange("compute_profile_id"); oldID.(string) == computeProfileID {
+		if err := d.Set("compute_profile_id", computeProfileID); err != nil {
+			return diag.FromErr(err)
+		}
+		return resourceNutanixNDBDBServerComputeScaleRead(ctx, d, meta)
+	}
+	return scaleDBServerCompute(ctx, d, meta, computeProfileID, schema.TimeoutUpdate)
+}
+
+// resolveComputeProfileID returns compute_profile_id, or the ID of the profile named by compute_profile_name.
+func resolveComputeProfileID(ctx context.Context, d *schema.ResourceData, meta interface{}) (string, error) {
+	name, ok := d.GetOk("compute_profile_name")
+	if !ok {
+		return d.Get("compute_profile_id").(string), nil
+	}
+	return getComputeProfileIDByName(ctx, meta.(*conns.Client).Era, name.(string))
 }
 
 // scaleDBServerCompute submits the scale request and waits until the NDB operation completes or fails.
-func scaleDBServerCompute(ctx context.Context, d *schema.ResourceData, meta interface{}, timeout string) diag.Diagnostics {
+func scaleDBServerCompute(ctx context.Context, d *schema.ResourceData, meta interface{}, computeProfileID string, timeout string) diag.Diagnostics {
 	conn := meta.(*conns.Client).Era
 
 	dbServerID := d.Id()
-	computeProfileID := d.Get("compute_profile_id").(string)
+	if err := d.Set("compute_profile_id", computeProfileID); err != nil {
+		return diag.FromErr(err)
+	}
 
 	req := &era.ScaleDBServerRequest{
 		TargetComputeProfileID: computeProfileID,
@@ -103,6 +142,21 @@ func scaleDBServerCompute(ctx context.Context, d *schema.ResourceData, meta inte
 
 	log.Printf("[INFO] NDB DB server VM with %s id scaled successfully", dbServerID)
 	return resourceNutanixNDBDBServerComputeScaleRead(ctx, d, meta)
+}
+
+func getComputeProfileIDByName(ctx context.Context, conn *era.Client, name string) (string, error) {
+	profiles, err := conn.Service.ListProfiles(ctx, "", "Compute")
+	if err != nil {
+		return "", err
+	}
+	if profiles != nil {
+		for _, p := range *profiles {
+			if p.Name != nil && *p.Name == name && p.ID != nil {
+				return *p.ID, nil
+			}
+		}
+	}
+	return "", fmt.Errorf("compute profile %q not found in NDB", name)
 }
 
 func resourceNutanixNDBDBServerComputeScaleRead(ctx context.Context, d *schema.ResourceData, meta interface{}) diag.Diagnostics {
