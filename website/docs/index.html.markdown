@@ -199,6 +199,7 @@ Customers not taking advantage of the  Advanced API/SDK Support Program will con
 | nutanix_ndb_software_version_profile | - |
 | nutanix_ndb_scale_database | - |
 | nutanix_ndb_database_scale | - |
+| nutanix_ndb_dbserver_compute_scale | - |
 | nutanix_ndb_register_database | - |
 | nutanix_ndb_database_snapshot | - |
 | nutanix_ndb_clone | - |
