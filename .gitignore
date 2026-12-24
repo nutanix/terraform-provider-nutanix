@@ -12,6 +12,9 @@ setenv.sh
 # terraform.tfvars folded into config.yaml (single source of truth); kept out of
 # git since it carried the PC creds. testenv/terraform reads config.yaml directly.
 testenv/terraform/terraform.tfvars
+tests/oracle_sidb/terraform.tfvars
+tests/oracle_siha/terraform.tfvars
+tests/oracle_rac/terraform.tfvars
 # generated/secret-bearing test config backups produced by testenv/fill_test_config.py
 *.json.bak
 request_log
