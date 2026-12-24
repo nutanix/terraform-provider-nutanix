@@ -180,7 +180,7 @@ func dataSourceNutanixEraClustersRead(ctx context.Context, d *schema.ResourceDat
 		return diag.FromErr(err)
 	}
 
-	if e := d.Set("clusters", flattenClustersResponse(resp)); err != nil {
+	if e := d.Set("clusters", flattenClustersResponse(resp)); e != nil {
 		return diag.FromErr(e)
 	}
 
