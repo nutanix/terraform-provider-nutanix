@@ -43,6 +43,14 @@ type TestConfig struct {
 	} `json:"protection_policy"`
 	// sshKey required for ndb database provision test
 	SSHKey string `json:"ssh_key"`
+	// Oracle profile names for acceptance tests. Empty skips TestAccEraOracle*.
+	// Passwords stay in NDB_ORACLE_SYS_PASSWORD, NDB_ORACLE_SYSTEM_PASSWORD,
+	// and NDB_ORACLE_SYS_ASM_PASSWORD. A later engine adds its own section.
+	Oracle struct {
+		SIDB oracleAccProfile `json:"sidb"`
+		SIHA oracleAccProfile `json:"siha"`
+		RAC  oracleAccProfile `json:"rac"`
+	} `json:"oracle"`
 	// NDB config
 	NDB struct {
 		RegisterClusterInfo struct {
@@ -58,6 +66,16 @@ type TestConfig struct {
 		} `json:"register_cluster_info"`
 		TestStaticNetwork string `json:"test_static_network"`
 	} `json:"ndb"`
+}
+
+// oracleAccProfile names an existing NDB profile set. The test does not create profiles.
+type oracleAccProfile struct {
+	SoftwareProfile string `json:"software_profile"`
+	ComputeProfile  string `json:"compute_profile"`
+	NetworkProfile  string `json:"network_profile"`
+	DBParamsProfile string `json:"db_parameter_profile"`
+	SLA             string `json:"sla"`
+	Cluster         string `json:"cluster"`
 }
 
 var testVars TestConfig

@@ -63,6 +63,32 @@
     }
   },
   "ssh_key": "",
+  "oracle": {
+    "sidb": {
+      "software_profile": "",
+      "compute_profile": "",
+      "network_profile": "",
+      "db_parameter_profile": "",
+      "sla": "",
+      "cluster": ""
+    },
+    "siha": {
+      "software_profile": "",
+      "compute_profile": "",
+      "network_profile": "",
+      "db_parameter_profile": "",
+      "sla": "",
+      "cluster": ""
+    },
+    "rac": {
+      "software_profile": "",
+      "compute_profile": "",
+      "network_profile": "",
+      "db_parameter_profile": "",
+      "sla": "",
+      "cluster": ""
+    }
+  },
   "ndb": {
     "register_cluster_info": {
       "cluster_ip": "",
