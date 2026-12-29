@@ -496,6 +496,10 @@ func resourceNutanixSubnetUpdate(ctx context.Context, d *schema.ResourceData, me
 		uuid := d.Get("cluster_uuid").(string)
 		spec.ClusterReference = buildReference(uuid, "cluster")
 	}
+	// DHCP options are nil when the existing subnet has none.
+	if dhcpO == nil && d.HasChanges("dhcp_domain_name_server_list", "dhcp_domain_search_list", "dhcp_options") {
+		dhcpO = &v3.DHCPOptions{}
+	}
 	if d.HasChange("dhcp_domain_name_server_list") {
 		dhcpO.DomainNameServerList = expandStringList(d.Get("dhcp_domain_name_server_list").([]interface{}))
 	}
@@ -552,6 +556,9 @@ func resourceNutanixSubnetUpdate(ctx context.Context, d *schema.ResourceData, me
 		}
 	}
 	if d.HasChange("dhcp_server_address_port") {
+		if ipcfg.DHCPServerAddress == nil {
+			ipcfg.DHCPServerAddress = &v3.Address{}
+		}
 		ipcfg.DHCPServerAddress.Port = utils.Int64Ptr(int64(d.Get("dhcp_server_address_port").(int)))
 	}
 	if d.HasChange("vlan_id") {
